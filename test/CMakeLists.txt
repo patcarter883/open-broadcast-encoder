@@ -390,6 +390,16 @@ target_link_libraries(bond_weight_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(bond_weight_test)
 
+# The weights a bond takes from its tested legs: header-only over bond_weight
+# and the uplink config, so the ratio and the all-or-nothing refusal are pinned
+# with no probe, no sender and no socket.
+add_executable(leg_calibration_test source/leg_calibration_test.cpp)
+target_include_directories(leg_calibration_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(leg_calibration_test PRIVATE cxx_std_20)
+target_link_libraries(leg_calibration_test PRIVATE Catch2::Catch2WithMain)
+
+catch_discover_tests(leg_calibration_test)
+
 # --- Encoder-side bonding: two peers, two interfaces, real libRIST -----------
 #
 # This one runs the real sender, because the assertion is on librist's own bind
