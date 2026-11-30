@@ -68,6 +68,13 @@ struct rig
     return server->start();
   }
 
+  auto start_without_token_file() -> bool
+  {
+    server = std::make_unique<core::api_server>(
+        table, [this] { return snap; }, core::api_server::config {0, ""});
+    return server->start();
+  }
+
   [[nodiscard]] auto client() const -> httplib::Client
   {
     httplib::Client cli("127.0.0.1", server->bound_port());
@@ -99,6 +106,30 @@ TEST_CASE("the status route serves the snapshot as JSON")
   const auto body = nlohmann::json::parse(res->body);
   CHECK(body.at("encoder_name") == "seam-encoder");
   CHECK(body.at("state") == "streaming");
+}
+
+// A missing token file must never mean an open command API.
+TEST_CASE("a server with no token file still requires a token")
+{
+  rig r;
+  REQUIRE(r.start_without_token_file());
+  REQUIRE_FALSE(r.server->token().empty());
+
+  auto cli = r.client();
+
+  const auto anon = cli.Get("/api/status");
+  REQUIRE(anon);
+  CHECK(anon->status == 401);
+
+  const auto anon_post =
+      cli.Post("/api/command/set_bitrate", "5920", "text/plain");
+  REQUIRE(anon_post);
+  CHECK(anon_post->status == 401);
+  CHECK(r.seen.empty());
+
+  const auto ok = cli.Get("/api/status", bearer(r.server->token()));
+  REQUIRE(ok);
+  CHECK(ok->status == 200);
 }
 
 TEST_CASE("a command dispatches with the body as its argument")

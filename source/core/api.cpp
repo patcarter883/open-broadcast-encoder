@@ -118,14 +118,14 @@ struct api_server::impl
 
   [[nodiscard]] auto authorised(const httplib::Request& req) const -> bool
   {
-    return token.empty()
-        || req.get_header_value("Authorization") == "Bearer " + token;
+    return !token.empty()
+        && req.get_header_value("Authorization") == "Bearer " + token;
   }
 
   auto load_token() -> bool
   {
     if (cfg.token_path.empty()) {
-      token.clear();
+      token = hex_token();
       return true;
     }
 
@@ -189,7 +189,7 @@ struct api_server::impl
     if (listener.joinable()) {
       return false;
     }
-    if (!load_token()) {
+    if (!load_token() || token.empty()) {
       return false;
     }
 

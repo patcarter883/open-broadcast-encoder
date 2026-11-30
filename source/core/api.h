@@ -21,7 +21,7 @@ public:
   struct config
   {
     std::uint16_t port = 0;  // 0 = bind any free port
-    std::string token_path;  // empty = no token file, no auth
+    std::string token_path;  // empty = in-memory token, never no auth
   };
 
   api_server(const command_table& commands,
