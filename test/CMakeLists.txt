@@ -351,6 +351,15 @@ target_link_libraries(peer_stats_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(peer_stats_test)
 
+# The ABR decision record: header-only, so the fields a decision carries (and
+# the rule that a no-change tick records nothing) are pinned without a pipeline.
+add_executable(decision_record_test source/decision_record_test.cpp)
+target_include_directories(decision_record_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(decision_record_test PRIVATE cxx_std_20)
+target_link_libraries(decision_record_test PRIVATE Catch2::Catch2WithMain)
+
+catch_discover_tests(decision_record_test)
+
 # --- Encoder-side bonding: the decisions, pinned without a pipeline ----------
 #
 # Which URL each uplink produces (miface + weight on the same session port), the

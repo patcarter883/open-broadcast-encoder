@@ -98,6 +98,13 @@ struct cumulative_stats
   int64_t last_decrease_ms = 0;
   double window_quality_sum = 0.0;
   int window_quality_count = 0;
+  // What the last decision actually did, for the dashboard's
+  // "last ABR decision + reason" line (stats/decision_record.h). `leg` is the
+  // identity of the sample that drove it, read for labelling only; an empty
+  // leg means the source carries no peer identity (WAN telemetry).
+  int decision_delta_kbps = 0;
+  std::string decision_trigger;
+  std::string decision_leg;
   // Per-peer display state (4c): the latest sample per RIST peer identity, so
   // the panes show every bonded leg instead of whichever callback fired last.
   // Display only -- the ABR reads the sample it was handed, never this.

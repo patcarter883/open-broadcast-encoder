@@ -11,7 +11,21 @@
 #include "stats.h"
 
 #include "stats/bitrate_scale.h"
+#include "stats/decision_record.h"
 #include "ui/ui.h"
+
+namespace
+{
+// The clock `last_decision_ms` is stamped from (bitrate_scale.cpp's window
+// gate). One expression so the recorded decision and the gate cannot disagree
+// about what "now" is.
+auto decision_now_ms() -> int64_t
+{
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+}  // namespace
 
 auto stats::scale_encoder_bitrate_locked(double quality,
                                          cumulative_stats* stats,
@@ -33,8 +47,20 @@ auto stats::scale_encoder_bitrate(double quality,
     return false;
   }
   std::lock_guard<std::mutex> guard(stats->mutex);
-  return scale_encoder_bitrate_locked(
+  // Read before the call: the scale function mutates `current_bitrate`.
+  const int previous_kbps = stats->current_bitrate;
+  const bool moved = scale_encoder_bitrate_locked(
       quality, stats, encode_config, new_bitrate_out);
+  if (moved) {
+    // WAN telemetry carries no peer identity, so the leg is empty by design.
+    abr::record_decision(*stats,
+                         previous_kbps,
+                         stats->current_bitrate,
+                         "wan_telemetry",
+                         std::string {},
+                         decision_now_ms());
+  }
+  return moved;
 }
 
 auto stats::got_rist_statistics(const rist_stats& statistics,
@@ -70,11 +96,28 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
       // Unchanged on purpose: the ABR answers to librist's own per-sample
       // quality and its window mean. The per-peer table below is a DISPLAY
       // rule and must never reach this call (4c).
+      //
+      // The leg recorded here is the identity of the sample handed to this
+      // decision -- read for labelling only, from `sender_peer`, never from
+      // `stats->peers`.
+      std::string leg = statistics.stats.sender_peer.cname;
+      if (leg.empty()) {
+        leg = "peer " + std::to_string(statistics.stats.sender_peer.peer_id);
+      }
+      const int previous_kbps = stats->current_bitrate;
       returnVal =
           scale_encoder_bitrate_locked(statistics.stats.sender_peer.quality,
                                        stats,
                                        encode_config,
                                        new_bitrate_out);
+      if (returnVal) {
+        abr::record_decision(*stats,
+                             previous_kbps,
+                             stats->current_bitrate,
+                             "peer_quality",
+                             leg,
+                             decision_now_ms());
+      }
     }
 
     stats::push_bounded(stats->bandwidth,
