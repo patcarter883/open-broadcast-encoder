@@ -53,6 +53,7 @@ public:
           std::function<bool(const library&)> persist,
           session_host* host = nullptr);
 
+  // Fixed fields need an idle session; a failed one refuses them too.
   auto apply(const config_patch& patch) -> apply_result;
 
   auto start() -> bool;

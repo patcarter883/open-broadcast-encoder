@@ -83,6 +83,27 @@ auto full_patch() -> core::config_patch
   return p;
 }
 
+auto fixed_field_names() -> std::vector<std::string>
+{
+  return {"selected_input_mode",
+          "selected_input",
+          "listen_port",
+          "mpegts_alignment",
+          "capture_address",
+          "capture_name",
+          "selected_codec",
+          "selected_encoder",
+          "scaling_source",
+          "rist_address",
+          "backplane_url",
+          "encoder_name",
+          "encrypt_wan_leg",
+          "bridge_address",
+          "bridge_listen_url",
+          "bridge_forward_to",
+          "bridge_interface"};
+}
+
 }  // namespace
 
 TEST_CASE("a patch applies every field it carries and leaves the others alone")
@@ -181,7 +202,9 @@ TEST_CASE(
 {
   library lib;
   counter saved;
-  core::session session {lib, std::ref(saved)};
+  fake_host host;
+  host.current = core::session_state::streaming;
+  core::session session {lib, std::ref(saved), &host};
   session.set_running(true);
 
   core::config_patch patch;
@@ -217,7 +240,9 @@ TEST_CASE(
 {
   library lib;
   counter saved;
-  core::session session {lib, std::ref(saved)};
+  fake_host host;
+  host.current = core::session_state::streaming;
+  core::session session {lib, std::ref(saved), &host};
   session.set_running(true);
 
   const auto result = session.apply(full_patch());
@@ -380,4 +405,169 @@ TEST_CASE("state is the host's state, and idle with no host")
 
   core::session without_host {lib, std::ref(saved), nullptr};
   CHECK(without_host.state() == core::session_state::idle);
+}
+
+TEST_CASE("while starting every fixed field is refused and left untouched")
+{
+  library lib;
+  counter saved;
+  fake_host host;
+  host.current = core::session_state::starting;
+  core::session session {lib, std::ref(saved), &host};
+
+  auto patch = full_patch();
+  patch.bitrate_kbps.reset();
+
+  const auto result = session.apply(patch);
+
+  CHECK_FALSE(result.changed);
+  CHECK_FALSE(result.persisted);
+  CHECK(result.refused == fixed_field_names());
+  CHECK(saved.calls == 0);
+  CHECK(lib.encode_cfg.selected_codec == codec::h264);
+  CHECK(lib.encode_cfg.selected_encoder == encoder::software);
+  CHECK(lib.output_cfg.address == "127.0.0.1:5000");
+  CHECK(lib.output_cfg.host == "127.0.0.1");
+  CHECK(lib.output_cfg.port == 5000);
+  CHECK(lib.hosted.backplane_url.empty());
+  CHECK(lib.encoder_name != "studio-1");
+  CHECK(lib.bridge_ctl.address != "10.0.0.30");
+}
+
+TEST_CASE(
+    "while failed the fixed fields are refused and the rate still applies")
+{
+  library lib;
+  counter saved;
+  fake_host host;
+  host.current = core::session_state::failed;
+  core::session session {lib, std::ref(saved), &host};
+
+  const auto result = session.apply(full_patch());
+
+  CHECK(result.changed);
+  CHECK(result.persisted);
+  CHECK(result.refused == fixed_field_names());
+  CHECK(saved.calls == 1);
+  CHECK(lib.encode_cfg.bitrate.load() == 9000);
+  CHECK(lib.encode_cfg.scaling_source.load() == bitrate_source::local);
+  CHECK(lib.encode_cfg.selected_codec == codec::h264);
+  CHECK(lib.output_cfg.address == "127.0.0.1:5000");
+}
+
+TEST_CASE("a patch of entirely refused fields does not persist")
+{
+  library lib;
+  counter saved;
+  fake_host host;
+  host.current = core::session_state::starting;
+  core::session session {lib, std::ref(saved), &host};
+
+  core::config_patch patch;
+  patch.selected_codec = codec::av1;
+  patch.rist_address = "rist://10.9.0.16:21000";
+
+  const auto result = session.apply(patch);
+
+  CHECK_FALSE(result.changed);
+  CHECK_FALSE(result.persisted);
+  CHECK(result.refused
+        == std::vector<std::string> {"selected_codec", "rist_address"});
+  CHECK(saved.calls == 0);
+}
+
+TEST_CASE(
+    "a failed persist keeps the change in memory and reports it unpersisted")
+{
+  library lib;
+  counter saved;
+  saved.result = false;
+  core::session session {lib, std::ref(saved)};
+
+  core::config_patch patch;
+  patch.bitrate_kbps = 8000;
+
+  const auto result = session.apply(patch);
+
+  CHECK(result.changed);
+  CHECK_FALSE(result.persisted);
+  CHECK(lib.encode_cfg.bitrate.load() == 8000);
+  CHECK(saved.calls == 1);
+}
+
+TEST_CASE("rist_address edge cases pin what the parser yields")
+{
+  library lib;
+  counter saved;
+  core::session session {lib, std::ref(saved)};
+
+  core::config_patch empty;
+  empty.rist_address = "";
+  CHECK(session.apply(empty).changed);
+  CHECK(lib.output_cfg.host.empty());
+  CHECK(lib.output_cfg.port == 5000);
+
+  core::config_patch scheme_only;
+  scheme_only.rist_address = "rist://";
+  CHECK(session.apply(scheme_only).changed);
+  CHECK(lib.output_cfg.host.empty());
+  CHECK(lib.output_cfg.port == 5000);
+
+  core::config_patch bare;
+  bare.rist_address = "10.9.0.20";
+  CHECK(session.apply(bare).changed);
+  CHECK(lib.output_cfg.host == "10.9.0.20");
+  CHECK(lib.output_cfg.port == 5000);
+
+  core::config_patch v6;
+  v6.rist_address = "[2001:db8::1]:20000";
+  CHECK(session.apply(v6).changed);
+  CHECK(lib.output_cfg.host == "[2001:db8::1]");
+  CHECK(lib.output_cfg.port == 20000);
+}
+
+TEST_CASE("the bitrate bounds are inclusive at 1000 and 100000")
+{
+  library lib;
+  counter saved;
+  core::session session {lib, std::ref(saved)};
+
+  core::config_patch low;
+  low.bitrate_kbps = 999;
+  const auto refused_low = session.apply(low);
+  CHECK_FALSE(refused_low.changed);
+  CHECK(refused_low.refused == std::vector<std::string> {"bitrate_kbps"});
+  CHECK(lib.encode_cfg.bitrate.load() == 4300);
+
+  core::config_patch floor;
+  floor.bitrate_kbps = 1000;
+  CHECK(session.apply(floor).changed);
+  CHECK(lib.encode_cfg.bitrate.load() == 1000);
+
+  core::config_patch ceiling;
+  ceiling.bitrate_kbps = 100000;
+  CHECK(session.apply(ceiling).changed);
+  CHECK(lib.encode_cfg.bitrate.load() == 100000);
+
+  core::config_patch high;
+  high.bitrate_kbps = 100001;
+  const auto refused_high = session.apply(high);
+  CHECK_FALSE(refused_high.changed);
+  CHECK(refused_high.refused == std::vector<std::string> {"bitrate_kbps"});
+  CHECK(refused_high.persisted == false);
+  CHECK(lib.encode_cfg.bitrate.load() == 100000);
+}
+
+TEST_CASE("stop while starting reaches the host and leaves the library stopped")
+{
+  library lib;
+  counter saved;
+  fake_host host;
+  host.current = core::session_state::starting;
+  core::session session {lib, std::ref(saved), &host};
+
+  CHECK(session.stop());
+  CHECK(host.stops == 1);
+  CHECK_FALSE(lib.is_running.load());
+  CHECK(session.state() == core::session_state::idle);
 }

@@ -66,6 +66,8 @@ auto session::apply(const config_patch& patch) -> apply_result
 {
   apply_result result;
   const bool running = this->running();
+  // Starting and failed are both unsafe moments to reconfigure.
+  const bool configurable = state() == session_state::idle;
   // While running, the library's scaling_source is the effective one.
   const bool rate_owned_by_receiver = running
       && lib_.encode_cfg.scaling_source.load() == bitrate_source::remote_oob;
@@ -73,42 +75,42 @@ auto session::apply(const config_patch& patch) -> apply_result
   assign("selected_input_mode",
          patch.selected_input_mode,
          lib_.input_cfg.selected_input_mode,
-         !running,
+         configurable,
          result);
   assign("selected_input",
          patch.selected_input,
          lib_.input_cfg.selected_input,
-         !running,
+         configurable,
          result);
   assign("listen_port",
          patch.listen_port,
          lib_.input_cfg.listen_port,
-         !running,
+         configurable,
          result);
   assign_atomic("mpegts_alignment",
                 patch.mpegts_alignment,
                 lib_.encode_cfg.mpegts_alignment,
-                !running,
+                configurable,
                 result);
   assign("capture_address",
          patch.capture_address,
          lib_.input_cfg.capture_address,
-         !running,
+         configurable,
          result);
   assign("capture_name",
          patch.capture_name,
          lib_.input_cfg.capture_name,
-         !running,
+         configurable,
          result);
   assign("selected_codec",
          patch.selected_codec,
          lib_.encode_cfg.selected_codec,
-         !running,
+         configurable,
          result);
   assign("selected_encoder",
          patch.selected_encoder,
          lib_.encode_cfg.selected_encoder,
-         !running,
+         configurable,
          result);
 
   if (patch.bitrate_kbps.has_value()) {
@@ -126,11 +128,11 @@ auto session::apply(const config_patch& patch) -> apply_result
   assign_atomic("scaling_source",
                 patch.scaling_source,
                 lib_.encode_cfg.scaling_source,
-                !running,
+                configurable,
                 result);
 
   if (patch.rist_address.has_value()) {
-    if (running) {
+    if (!configurable) {
       result.refused.emplace_back("rist_address");
     } else if (lib_.output_cfg.address != *patch.rist_address) {
       lib_.output_cfg.address = *patch.rist_address;
@@ -144,34 +146,37 @@ auto session::apply(const config_patch& patch) -> apply_result
   assign("backplane_url",
          patch.backplane_url,
          lib_.hosted.backplane_url,
-         !running,
+         configurable,
          result);
-  assign(
-      "encoder_name", patch.encoder_name, lib_.encoder_name, !running, result);
+  assign("encoder_name",
+         patch.encoder_name,
+         lib_.encoder_name,
+         configurable,
+         result);
   assign("encrypt_wan_leg",
          patch.encrypt_wan_leg,
          lib_.bridge_ctl.encrypt_wan_leg,
-         !running,
+         configurable,
          result);
   assign("bridge_address",
          patch.bridge_address,
          lib_.bridge_ctl.address,
-         !running,
+         configurable,
          result);
   assign("bridge_listen_url",
          patch.bridge_listen_url,
          lib_.bridge_ctl.listen_url,
-         !running,
+         configurable,
          result);
   assign("bridge_forward_to",
          patch.bridge_forward_to,
          lib_.bridge_ctl.forward_to,
-         !running,
+         configurable,
          result);
   assign("bridge_interface",
          patch.bridge_interface,
          lib_.bridge_ctl.interface_name,
-         !running,
+         configurable,
          result);
 
   if (result.changed && persist_) {
