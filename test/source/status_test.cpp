@@ -6,7 +6,6 @@
 // in document order, the null decision, and the promise that no psk-shaped key
 // can appear -- without a window, a pipeline or a network.
 
-#include <cmath>
 #include <limits>
 #include <string>
 #include <vector>
@@ -162,6 +161,11 @@ TEST_CASE("Peers and a decision round-trip as data, not strings",
   CHECK(j["last_decision"]["leg"] == "wan-2");
   CHECK(j["uptime_s"].is_number_unsigned());
   CHECK(j["uptime_s"] == 3661);
+
+  // The nested objects are richly populated here, which is the only place a
+  // conditionally-emitted key inside peer_to_json/decision_to_json can be seen:
+  // "full" in the contract test carries default-valued peer and decision rows.
+  check_shape(s);
 }
 
 // Guarantee: no psk-SHAPED KEY exists. A key-bearing VALUE in a free-text field
@@ -173,15 +177,21 @@ TEST_CASE("The document has no psk-shaped key", "[seam][status]")
   s.session_id = "sess-1";
   s.destination = "rtp://relay.example.net:5000";
 
-  const auto j = nlohmann::json::parse(core::to_json(s));
+  const auto j = nlohmann::ordered_json::parse(core::to_json(s));
 
   CHECK(j["psk_state"] == "set");
-  // No other psk-shaped key exists: the key itself has no place in the
-  // document.
+  // No other psk-SHAPED key exists: count() alone would let "psk_hint" through.
   CHECK(j.count("psk") == 0);
   CHECK(j.count("psk_key") == 0);
   CHECK(j.count("session_key") == 0);
   REQUIRE(j.count("psk_state") == 1);
+  int psk_shaped = 0;
+  for (const std::string& key : keys_of(j)) {
+    if (key.rfind("psk", 0) == 0 && key != "psk_state") {
+      ++psk_shaped;
+    }
+  }
+  CHECK(psk_shaped == 0);
 }
 
 // A key-set test, not a name-by-name one: adding ANY field -- psk_hex, key,
@@ -273,7 +283,4 @@ TEST_CASE("A key-bearing destination is reported verbatim, never as a new key",
   // The destination is reported verbatim: the document does not invent a
   // masking layer the sender does not have.
   CHECK(j["destination"] == sentinel);
-  // And the shape is unchanged by a populated snapshot (the conditional-key
-  // case).
-  check_shape(s);
 }
