@@ -128,9 +128,9 @@ auto scale_locked(double quality,
 
   // The window has closed either way; `held` is a decision too, and that is the
   // distinction the caller records on.
-  const outcome result = returnVal ? outcome::moved : outcome::held;
+  const outcome result = returnVal ? outcome::stepped : outcome::held;
   if (new_bitrate_out != nullptr) {
-    *new_bitrate_out = result == outcome::moved ? stats->current_bitrate : 0;
+    *new_bitrate_out = result == outcome::stepped ? stats->current_bitrate : 0;
   }
   return result;
 }

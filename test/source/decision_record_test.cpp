@@ -127,7 +127,7 @@ TEST_CASE("an open window decides nothing; a closed window that held does",
     int out = 0;
 
     CHECK(bitrate_scale::scale_locked(100.0, &s, cfg, &out)
-          == bitrate_scale::outcome::moved);
+          == bitrate_scale::outcome::stepped);
     CHECK(out > 5000);
     CHECK(out == s.current_bitrate);
   }

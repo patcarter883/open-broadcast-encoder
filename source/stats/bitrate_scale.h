@@ -54,8 +54,12 @@ constexpr int k_min_bitrate_kbps = 1000;
 enum class outcome
 {
   in_window,  // too soon after the last decision: nothing was decided
-  held,  // the window closed and the rate stayed where it was
-  moved,  // the window closed and the rate changed
+  held,  // the window closed with no step to take
+  // The window closed and the adjust step was taken. The rate can still land
+  // back on its previous value -- damping by 2 turns a +/-1 step into 0, and
+  // the floor/ceiling clamp can cancel a larger one. A caller that needs "the
+  // value changed" compares *new_bitrate_out, or record_decision's return.
+  stepped,
 };
 
 // One ABR step. `quality` is 0-100 (100 = every packet went first-attempt).

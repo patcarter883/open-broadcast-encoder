@@ -26,8 +26,9 @@ public:
                                   const encode_config& encode_config,
                                   user_interface& ui,
                                   int* new_bitrate_out);
-  // True when the rate moved. Callers that need "did a window close at all"
-  // use scale_encoder_bitrate_locked, which reports the outcome.
+  // True when the adjust step was taken. The value may be unchanged afterwards
+  // (damping by 2 or a clamp can cancel it); callers that need "did a window
+  // close at all" use scale_encoder_bitrate_locked, which reports the outcome.
   static bool scale_encoder_bitrate(double quality,
                                     cumulative_stats* stats,
                                     const encode_config& encode_config,

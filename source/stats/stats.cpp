@@ -32,6 +32,11 @@ auto stats::scale_encoder_bitrate(double quality,
                                   int* new_bitrate_out) -> bool
 {
   if (stats == nullptr) {
+    // The locked function cannot write the out-param for us here; a caller must
+    // never read a previous tick's figure.
+    if (new_bitrate_out != nullptr) {
+      *new_bitrate_out = 0;
+    }
     return false;
   }
   std::lock_guard<std::mutex> guard(stats->mutex);
@@ -49,7 +54,7 @@ auto stats::scale_encoder_bitrate(double quality,
                          "wan_telemetry",
                          std::string {});
   }
-  return outcome == bitrate_scale::outcome::moved;
+  return outcome == bitrate_scale::outcome::stepped;
 }
 
 auto stats::got_rist_statistics(const rist_stats& statistics,
@@ -98,7 +103,7 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
                                        stats,
                                        encode_config,
                                        new_bitrate_out);
-      returnVal = outcome == bitrate_scale::outcome::moved;
+      returnVal = outcome == bitrate_scale::outcome::stepped;
       if (outcome != bitrate_scale::outcome::in_window) {
         abr::record_decision(
             *stats, previous_kbps, stats->current_bitrate, "peer_quality", leg);
