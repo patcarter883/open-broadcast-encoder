@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "core/session_host.h"
 #include "lib/lib.h"
 
 namespace core
@@ -46,10 +47,17 @@ struct apply_result
 class session
 {
 public:
+  // UI thread only: no lock inside, callers serialise.
   // `persist` returns false when the write failed; tests inject a counter.
-  session(library& lib, std::function<bool(const library&)> persist);
+  session(library& lib,
+          std::function<bool(const library&)> persist,
+          session_host* host = nullptr);
 
   auto apply(const config_patch& patch) -> apply_result;
+
+  auto start() -> bool;
+  auto stop() -> bool;
+  [[nodiscard]] auto state() const -> session_state;
 
   [[nodiscard]] auto running() const -> bool;
   void set_running(bool running);
@@ -57,6 +65,7 @@ public:
 private:
   library& lib_;
   std::function<bool(const library&)> persist_;
+  session_host* host_ = nullptr;
 };
 
 }  // namespace core

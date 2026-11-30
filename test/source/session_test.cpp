@@ -9,6 +9,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "core/session_host.h"
+
 namespace
 {
 
@@ -22,6 +24,39 @@ struct counter
     ++calls;
     return result;
   }
+};
+
+struct fake_host : core::session_host
+{
+  int starts = 0;
+  int stops = 0;
+  bool start_result = true;
+  bool stop_result = true;
+  core::session_state current = core::session_state::idle;
+
+  auto start() -> bool override
+  {
+    ++starts;
+    current = start_result ? core::session_state::streaming
+                           : core::session_state::failed;
+    return start_result;
+  }
+
+  auto stop() -> bool override
+  {
+    ++stops;
+    if (stop_result) {
+      current = core::session_state::idle;
+    }
+    return stop_result;
+  }
+
+  [[nodiscard]] auto state() const -> core::session_state override
+  {
+    return current;
+  }
+
+  void set_bitrate(int) override {}
 };
 
 auto full_patch() -> core::config_patch
@@ -240,4 +275,109 @@ TEST_CASE(
   CHECK_FALSE(stopped.changed);
   CHECK(stopped.refused == std::vector<std::string> {"bitrate_kbps"});
   CHECK(lib.encode_cfg.bitrate.load() == 4300);
+}
+
+TEST_CASE("start then stop walks idle to streaming to idle through the host")
+{
+  library lib;
+  counter saved;
+  fake_host host;
+  core::session session {lib, std::ref(saved), &host};
+
+  CHECK(session.state() == core::session_state::idle);
+  CHECK(session.start());
+  CHECK(session.state() == core::session_state::streaming);
+  CHECK(lib.is_running.load());
+  CHECK(host.starts == 1);
+
+  CHECK(session.stop());
+  CHECK(session.state() == core::session_state::idle);
+  CHECK_FALSE(lib.is_running.load());
+  CHECK(host.stops == 1);
+  CHECK(saved.calls == 0);
+}
+
+TEST_CASE("a second start is refused and the host is called once")
+{
+  library lib;
+  counter saved;
+  fake_host host;
+  core::session session {lib, std::ref(saved), &host};
+
+  CHECK(session.start());
+  CHECK_FALSE(session.start());
+  CHECK(host.starts == 1);
+  CHECK(lib.is_running.load());
+}
+
+TEST_CASE("stop when idle is refused and the host is not called")
+{
+  library lib;
+  counter saved;
+  fake_host host;
+  core::session session {lib, std::ref(saved), &host};
+
+  CHECK_FALSE(session.stop());
+  CHECK(host.stops == 0);
+  CHECK_FALSE(lib.is_running.load());
+}
+
+TEST_CASE("a failed start reports false and leaves the library stopped")
+{
+  library lib;
+  counter saved;
+  fake_host host;
+  host.start_result = false;
+  core::session session {lib, std::ref(saved), &host};
+
+  CHECK_FALSE(session.start());
+  CHECK_FALSE(lib.is_running.load());
+  CHECK(host.starts == 1);
+  CHECK(session.state() == core::session_state::failed);
+}
+
+TEST_CASE("a failed stop reports false and leaves the library running")
+{
+  library lib;
+  counter saved;
+  fake_host host;
+  core::session session {lib, std::ref(saved), &host};
+
+  REQUIRE(session.start());
+  host.stop_result = false;
+
+  CHECK_FALSE(session.stop());
+  CHECK(lib.is_running.load());
+  CHECK(host.stops == 1);
+  CHECK(session.state() == core::session_state::streaming);
+}
+
+TEST_CASE("a null host refuses start and stop and changes nothing")
+{
+  library lib;
+  counter saved;
+  core::session session {lib, std::ref(saved)};
+
+  CHECK_FALSE(session.start());
+  CHECK_FALSE(lib.is_running.load());
+
+  session.set_running(true);
+  CHECK_FALSE(session.stop());
+  CHECK(lib.is_running.load());
+  CHECK(session.state() == core::session_state::idle);
+  CHECK(saved.calls == 0);
+}
+
+TEST_CASE("state is the host's state, and idle with no host")
+{
+  library lib;
+  counter saved;
+  fake_host host;
+  host.current = core::session_state::streaming;
+  core::session with_host {lib, std::ref(saved), &host};
+
+  CHECK(with_host.state() == core::session_state::streaming);
+
+  core::session without_host {lib, std::ref(saved), nullptr};
+  CHECK(without_host.state() == core::session_state::idle);
 }

@@ -53,9 +53,12 @@ void assign_atomic(const char* name,
 namespace core
 {
 
-session::session(library& lib, std::function<bool(const library&)> persist)
+session::session(library& lib,
+                 std::function<bool(const library&)> persist,
+                 session_host* host)
     : lib_ {lib}
     , persist_ {std::move(persist)}
+    , host_ {host}
 {
 }
 
@@ -175,6 +178,43 @@ auto session::apply(const config_patch& patch) -> apply_result
     result.persisted = persist_(lib_);
   }
   return result;
+}
+
+auto session::start() -> bool
+{
+  if (host_ == nullptr) {
+    return false;
+  }
+  const session_state now = state();
+  if (now == session_state::streaming || now == session_state::starting) {
+    return false;
+  }
+  const bool started = host_->start();
+  if (started) {
+    lib_.is_running.store(true);
+  }
+  return started;
+}
+
+auto session::stop() -> bool
+{
+  if (host_ == nullptr) {
+    return false;
+  }
+  const session_state now = state();
+  if (now == session_state::idle || now == session_state::stopping) {
+    return false;
+  }
+  const bool stopped = host_->stop();
+  if (stopped) {
+    lib_.is_running.store(false);
+  }
+  return stopped;
+}
+
+auto session::state() const -> session_state
+{
+  return host_ != nullptr ? host_->state() : session_state::idle;
 }
 
 auto session::running() const -> bool
