@@ -1,0 +1,140 @@
+name: Qt lane probe
+
+# One purpose: prove the Qt 6 lane before the encoder's UI migration depends on it.
+#
+#   * Windows/MSYS2 MinGW64: does Qt 6 Widgets build, run headless, and what does a `windeployqt`
+#     payload weigh (the number the release zip has to absorb)?
+#   * Linux: does a *system* Qt6 build and run, i.e. can the single-file `.run` keep stating Qt as a
+#     requirement the way it already states GStreamer and the NDI SDK?
+#
+# Deliberately NOT part of ci.yml: it builds only `tools/qt-lane-probe/`, links nothing from `source/`,
+# and can never gate the product build. Triggered by push to this branch or by hand.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/qt-lane-probe]
+    paths:
+      - 'tools/qt-lane-probe/**'
+      - '.github/workflows/qt-lane-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-msys2:
+    name: Windows (MSYS2 MinGW64)
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-qt6-base
+            mingw-w64-x86_64-qt6-tools
+
+      - name: Toolchain and Qt version
+        run: |
+          gcc --version | head -1
+          cmake --version | head -1
+          pkg-config --modversion Qt6Widgets || (qmake6 --version || qmake --version)
+
+      - name: Configure and build the probe
+        run: |
+          cmake -S tools/qt-lane-probe -B build-probe -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-probe
+
+      - name: Run it headless (no display on a runner)
+        run: |
+          export QT_QPA_PLATFORM=offscreen
+          ./build-probe/qt-lane-probe.exe probe-win64.png
+
+      - name: Deploy and weigh the payload
+        id: deploy
+        run: |
+          mkdir -p deploy
+          cp build-probe/qt-lane-probe.exe deploy/
+          # windeployqt is the supported path; if the package does not ship it, copy what ldd names.
+          WD="$(command -v windeployqt || true)"
+          if [ -z "$WD" ]; then
+            WD="$(find /mingw64 -maxdepth 4 -name 'windeployqt*.exe' | head -1)"
+          fi
+          echo "windeployqt: ${WD:-not found}"
+          if [ -n "$WD" ]; then
+            "$WD" --release --no-translations --no-compiler-runtime --no-system-d3d-compiler \
+              deploy/qt-lane-probe.exe || echo "windeployqt returned non-zero (recorded, continuing)"
+          else
+            echo "windeployqt missing — copying the MinGW DLLs ldd resolves instead"
+            for dll in $(ldd deploy/qt-lane-probe.exe | awk '/=>/ {print $3}' | grep -i 'mingw64/bin'); do
+              cp -L "$dll" deploy/
+            done
+          fi
+          echo "--- deployed payload ---"
+          du -sh deploy
+          find deploy -type f | wc -l
+
+      - name: Summarise
+        run: |
+          SUM="$(cygpath -u "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "$GITHUB_STEP_SUMMARY")"
+          {
+            echo "## Qt lane probe — Windows (MSYS2 MinGW64)"
+            echo ""
+            echo "- Qt: \`$(pkg-config --modversion Qt6Widgets || echo '?')\`"
+            echo "- exe: $(stat -c%s build-probe/qt-lane-probe.exe) bytes"
+            echo "- deployed payload: $(du -sb deploy | cut -f1) bytes across $(find deploy -type f | wc -l) files"
+            echo ""
+            echo "<details><summary>largest deployed files</summary>"
+            echo ""
+            echo '```'
+            du -ah deploy | sort -rh | head -12
+            echo '```'
+            echo "</details>"
+          } >> "$SUM"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qt-lane-probe-win64
+          path: deploy/
+          retention-days: 14
+
+  linux-system-qt:
+    name: Linux (system Qt6)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install a distro Qt (the "system dependency" path)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ qt6-base-dev
+
+      - name: Configure, build, run headless
+        run: |
+          cmake -S tools/qt-lane-probe -B build-probe -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-probe
+          QT_QPA_PLATFORM=offscreen ./build-probe/qt-lane-probe probe-linux.png
+
+      - name: Summarise
+        run: |
+          {
+            echo "## Qt lane probe — Linux (system Qt6)"
+            echo ""
+            echo "- Qt package: \`$(dpkg-query -W -f='${Version}' qt6-base-dev)\`"
+            echo "- exe: $(stat -c%s build-probe/qt-lane-probe) bytes"
+            echo "- shared Qt libs the binary needs — the list the .run would state as a requirement:"
+            echo ""
+            echo '```'
+            ldd build-probe/qt-lane-probe | grep -E 'libQt6' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
