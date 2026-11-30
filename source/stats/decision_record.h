@@ -4,7 +4,6 @@
 #ifndef OPEN_BROADCAST_ENCODER_SOURCE_STATS_DECISION_RECORD_H
 #define OPEN_BROADCAST_ENCODER_SOURCE_STATS_DECISION_RECORD_H
 
-#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -22,35 +21,35 @@
 // tree (stats.h), so it cannot be reopened as a namespace.
 namespace abr
 {
-// The fields a recorded decision carries. Empty `leg` means the decision came
-// from a source with no peer identity (WAN telemetry), not that it is unknown.
-struct decision_record
-{
-  int delta_kbps = 0;  // new - previous; negative is a step down
-  std::string trigger;  // "peer_quality" | "wan_telemetry"
-  std::string leg;  // the peer sample's identity, or empty
-};
-
-// True when the rate actually moved. A no-change decision records NOTHING:
-// the previous decision stays visible rather than being blanked by a tick
-// that decided nothing.
+// Call this when a decision WINDOW CLOSES, not on every stats sample. That
+// distinction is the callers' job: bitrate_scale.cpp returns false -- before it
+// stamps the window -- for a sample that arrives inside the window, so a caller
+// reaches here only for a decision that was actually evaluated.
+//
+// The fields are written even when the rate did not move (damping by 2 or a
+// clamp can leave it identical): a window that decided "hold" still has a
+// reason, and leaving the previous reason on screen under a fresh timestamp
+// would be worse than recording a zero delta. Empty `leg` means the source
+// carries no peer identity (WAN telemetry), not that the leg is unknown.
+//
+// Returns true when the rate actually moved, which is a different question from
+// "did a decision happen".
+//
+// Deliberately does NOT stamp `last_decision_ms`: that field belongs to the
+// decision gate in bitrate_scale.cpp, which sets it when the window closes.
+// Stamping it here would be a second clock and a second writer of one fact.
 //
 // Does NOT lock: every caller already holds `stats->mutex`.
 inline bool record_decision(cumulative_stats& stats,
                             int previous_kbps,
                             int new_kbps,
                             std::string trigger,
-                            std::string leg,
-                            int64_t now_ms)
+                            std::string leg)
 {
-  if (new_kbps == previous_kbps) {
-    return false;
-  }
   stats.decision_delta_kbps = new_kbps - previous_kbps;
   stats.decision_trigger = std::move(trigger);
   stats.decision_leg = std::move(leg);
-  stats.last_decision_ms = now_ms;
-  return true;
+  return new_kbps != previous_kbps;
 }
 }  // namespace abr
 

@@ -14,19 +14,6 @@
 #include "stats/decision_record.h"
 #include "ui/ui.h"
 
-namespace
-{
-// The clock `last_decision_ms` is stamped from (bitrate_scale.cpp's window
-// gate). One expression so the recorded decision and the gate cannot disagree
-// about what "now" is.
-auto decision_now_ms() -> int64_t
-{
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-             std::chrono::steady_clock::now().time_since_epoch())
-      .count();
-}
-}  // namespace
-
 auto stats::scale_encoder_bitrate_locked(double quality,
                                          cumulative_stats* stats,
                                          const encode_config& encode_config,
@@ -57,8 +44,7 @@ auto stats::scale_encoder_bitrate(double quality,
                          previous_kbps,
                          stats->current_bitrate,
                          "wan_telemetry",
-                         std::string {},
-                         decision_now_ms());
+                         std::string {});
   }
   return moved;
 }
@@ -111,12 +97,8 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
                                        encode_config,
                                        new_bitrate_out);
       if (returnVal) {
-        abr::record_decision(*stats,
-                             previous_kbps,
-                             stats->current_bitrate,
-                             "peer_quality",
-                             leg,
-                             decision_now_ms());
+        abr::record_decision(
+            *stats, previous_kbps, stats->current_bitrate, "peer_quality", leg);
       }
     }
 
