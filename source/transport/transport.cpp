@@ -279,28 +279,49 @@ void transport::estimate_weights(const rist_stats& stats)
   if (total_weight == 0) {
     return;
   }
+
+  leg_state* reporting = nullptr;
   for (leg_state& leg : legs) {
-    if (leg.peer_id != sample.peer_id || !leg.auto_weight) {
-      continue;
+    if (leg.peer_id == sample.peer_id && leg.auto_weight) {
+      reporting = &leg;
+      break;
     }
-    const bond_weight::estimate est = bond_weight::estimate_leg(
-        bond_weight::leg_sample {
-            sample.bandwidth, sample.rtt, sample.sent, sample.retransmitted},
-        static_cast<double>(leg.weight) / static_cast<double>(total_weight));
-    if (est.weight == leg.weight) {
-      return;
-    }
-    const double attempts =
-        static_cast<double>(sample.sent + sample.retransmitted);
-    const double retx_percent = attempts == 0.0
-        ? 0.0
-        : 100.0 * static_cast<double>(sample.retransmitted) / attempts;
-    leg.pending_weight = est.weight;
-    leg.pending_note = std::format("est {:.0f} kbps (rtt {} ms, retx {:.2f}%)",
-                                   est.available_kbps,
-                                   sample.rtt,
-                                   retx_percent);
+  }
+  if (reporting == nullptr) {
     return;
+  }
+
+  reporting->available_kbps = bond_weight::estimate_capacity_kbps(
+      bond_weight::leg_sample {
+          sample.bandwidth, sample.rtt, sample.sent, sample.retransmitted},
+      static_cast<double>(reporting->weight)
+          / static_cast<double>(total_weight));
+
+  const double attempts =
+      static_cast<double>(sample.sent + sample.retransmitted);
+  reporting->pending_note = std::format(
+      "est {:.0f} kbps (rtt {} ms, retx {:.2f}%)",
+      reporting->available_kbps,
+      sample.rtt,
+      attempts == 0.0
+          ? 0.0
+          : 100.0 * static_cast<double>(sample.retransmitted) / attempts);
+
+  // A weight is a share, so it is assigned against the other legs. A leg that
+  // has not reported yet keeps its weight: it needs rotation to be measured.
+  std::vector<leg_state*> measured;
+  std::vector<double> capacities;
+  for (leg_state& leg : legs) {
+    if (leg.auto_weight && leg.available_kbps > 0.0) {
+      measured.push_back(&leg);
+      capacities.push_back(leg.available_kbps);
+    }
+  }
+  const auto weights = bond_weight::assign_weights(capacities);
+  for (std::size_t i = 0; i < measured.size(); ++i) {
+    if (weights[i] != measured[i]->weight) {
+      measured[i]->pending_weight = weights[i];
+    }
   }
 }
 

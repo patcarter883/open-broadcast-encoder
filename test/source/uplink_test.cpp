@@ -194,67 +194,60 @@ TEST_CASE("adapter names resolve to a device name or to a source address",
   CHECK_FALSE(net::is_ipv4_literal("10.8.0.2/24"));
 }
 
-TEST_CASE("the leg's measured upload becomes its weight", "[bond_weight]")
+TEST_CASE("a leg's capacity estimate is its carried rate over its share",
+          "[bond_weight]")
 {
-  // 1 Mbit/s carried with half the rotation = 1000 kbps at the share, so
-  // 2000 kbps with the whole rotation; a clean leg at the RTT floor takes all
-  // of it: 2000 kbps / 100 kbps per unit = weight 20.
   bond_weight::leg_sample sample;
-  sample.bandwidth_bps = 1000000;
+  sample.bandwidth_bps = 1000000;  // 1 Mbit/s carried
   sample.rtt_ms = 40;
   sample.sent = 3000;
 
-  auto est = bond_weight::estimate_leg(sample, 0.5);
-  CHECK(est.available_kbps == Catch::Approx(2000.0));
-  CHECK(est.weight == 20);
+  CHECK(bond_weight::estimate_capacity_kbps(sample, 0.5)
+        == Catch::Approx(2000.0));
 
-  // Same link, same share, but a third of the packets had to be retransmitted:
-  // the figure in the stats includes that overhead, so only 75% of it is
-  // available for payload.
   bond_weight::leg_sample lossy = sample;
   lossy.retransmitted = 1000;
-  est = bond_weight::estimate_leg(lossy, 0.5);
-  CHECK(est.available_kbps == Catch::Approx(1500.0));
-  CHECK(est.weight == 15);
+  CHECK(bond_weight::estimate_capacity_kbps(lossy, 0.5)
+        == Catch::Approx(1500.0));
 
-  // 400 ms against a 100 ms floor: the retransmit window drains four times
-  // slower, so only a quarter of the capacity can be used.
   bond_weight::leg_sample high_rtt = sample;
   high_rtt.rtt_ms = 400;
-  est = bond_weight::estimate_leg(high_rtt, 0.5);
-  CHECK(est.available_kbps == Catch::Approx(500.0));
-  CHECK(est.weight == 5);
+  CHECK(bond_weight::estimate_capacity_kbps(high_rtt, 0.5)
+        == Catch::Approx(500.0));
 
-  // A leg that carried nothing is given the floor, never 0: librist reads 0 as
-  // "duplicate every packet on this leg".
   bond_weight::leg_sample idle;
   idle.rtt_ms = 40;
-  est = bond_weight::estimate_leg(idle, 0.5);
-  CHECK(est.weight == bond_weight::k_min_weight);
-  CHECK(est.weight != 0);
+  CHECK(bond_weight::estimate_capacity_kbps(idle, 0.5) == Catch::Approx(0.0));
 
-  // A very fast leg is capped, so one gigabit path cannot swamp the bond.
-  bond_weight::leg_sample fast;
-  fast.bandwidth_bps = 10000000;  // 10 Mbit/s
-  fast.rtt_ms = 40;
-  fast.sent = 10000;
-  est = bond_weight::estimate_leg(fast, 0.5);
-  CHECK(est.weight == bond_weight::k_max_weight);
+  // A starving leg is not read as a slow one.
+  bond_weight::leg_sample starving = sample;
+  starving.bandwidth_bps = 500000;
+  CHECK(bond_weight::estimate_capacity_kbps(starving, 0.1)
+        == Catch::Approx(5000.0));
 }
 
-TEST_CASE("a leg's share is what its carried figure is extrapolated from",
+TEST_CASE("weights are a share of the best leg, not an absolute scale",
           "[bond_weight]")
 {
-  // The same carried rate under a smaller share implies a larger capacity, so
-  // a leg the balancer is starving is not read as a slow leg.
-  bond_weight::leg_sample sample;
-  sample.bandwidth_bps = 500000;  // 500 kbps carried
-  sample.rtt_ms = 40;
-  sample.sent = 1000;
+  using bond_weight::assign_weights;
 
-  const auto half = bond_weight::estimate_leg(sample, 0.5);
-  const auto tenth = bond_weight::estimate_leg(sample, 0.1);
-  CHECK(half.weight == 10);  // 1000 kbps available
-  CHECK(tenth.weight == 50);  // 5000 kbps available
-  CHECK(tenth.weight > half.weight);
+  // 2 Mbit/s beside 20 Mbit/s is one tenth, not equal.
+  CHECK(assign_weights({2000.0, 20000.0})
+        == std::vector<std::uint32_t> {10, 100});
+  CHECK(assign_weights({20000.0, 2000.0})
+        == std::vector<std::uint32_t> {100, 10});
+
+  CHECK(assign_weights({1000.0, 2000.0, 4000.0})
+        == std::vector<std::uint32_t> {25, 50, 100});
+
+  // One leg holds the whole rotation.
+  CHECK(assign_weights({2000.0}) == std::vector<std::uint32_t> {100});
+
+  // librist reads 0 as "duplicate on every leg", so a tiny share is 1.
+  CHECK(assign_weights({5.0, 5000.0}) == std::vector<std::uint32_t> {1, 100});
+
+  // Nothing measured: every leg keeps the floor.
+  CHECK(assign_weights({0.0, 0.0})
+        == std::vector<std::uint32_t> {bond_weight::k_min_weight,
+                                       bond_weight::k_min_weight});
 }

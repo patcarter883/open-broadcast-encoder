@@ -5,32 +5,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
-// The weight a bonded leg is given, from that leg's own RIST sender stats.
+// A bonded leg's capacity estimate, and the weights derived from a set of them.
 //
-// librist divides the payload rotation between the peers of a session in
-// proportion to their weights, so a weight is a statement about how much of the
-// upload a leg can carry. There is no download probe in this configuration and
-// nothing is measured on the far side: the estimate uses only what the sender
-// already knows about the leg it is writing to.
-//
-//   carried   = the leg's bandwidth from the sender stats (its share of the
-//               payload, in kbps)
-//   share     = the fraction of the rotation that leg was given when it carried
-//               that figure, so carried/share is what it would carry with the
-//               whole rotation. This is what keeps the loop from starving a
-//               lightly weighted leg: its figure is scaled back up rather than
-//               read as its capacity.
-//   retx      = the share of its packets that had to be retransmitted
-//   rtt       = its round-trip time against the recovery RTT floor: a leg at N
-//               times that floor returns 1/N of the credit, because its
-//               retransmit window drains N times slower.
-//
-//   available = carried / share * (1 - retx) * rtt_credit
-//
-// The weight is unitless: librist rotates over weight/total_weight (udp.c), so
-// k_kbps_per_weight only calibrates what weight 100 means in kbit/s.
+// librist rotates the payload over weight/total_weight, so a weight is only a
+// share: 25:100 rotates as 1:4. Weights are therefore assigned across the bond
+// (the best leg gets k_max_weight, the rest scale to it) rather than per leg
+// against a fixed kbit/s constant, which would let the clamp distort the ratio.
 namespace bond_weight
 {
 struct leg_sample
@@ -42,28 +26,20 @@ struct leg_sample
   std::uint64_t retransmitted = 0;
 };
 
-struct estimate
-{
-  double available_kbps = 0.0;
-  std::uint32_t weight = 1;
-};
-
 // 0 is not a small weight: librist reads it as "duplicate every packet on every
 // leg". The floor therefore has to be 1.
 inline constexpr std::uint32_t k_min_weight = 1;
-// The ceiling, so one fast leg cannot swamp a bond of slow ones and a stale
-// estimate cannot ask for an unbounded share.
+// The best leg's weight; the rest are proportional to it.
 inline constexpr std::uint32_t k_max_weight = 100;
-// Weight units per kbit/s: a leg judged able to carry 5 Mbit/s gets weight 50.
-inline constexpr double k_kbps_per_weight = 100.0;
 // RTT at which a leg still gets full credit (the recovery RTT floor this
 // encoder configures), in milliseconds.
 inline constexpr double k_rtt_full_credit_ms = 100.0;
 
 // `rotation_share` is the leg's fraction of the bond's total weight when the
-// sample was taken (0 when nothing is known yet).
-inline auto estimate_leg(const leg_sample& sample, double rotation_share)
-    -> estimate
+// sample was taken (0 when nothing is known yet), so the leg's carried rate is
+// scaled back to what it would carry with the whole rotation.
+inline auto estimate_capacity_kbps(const leg_sample& sample,
+                                   double rotation_share) -> double
 {
   const double carried_kbps =
       static_cast<double>(sample.bandwidth_bps) / 1000.0;
@@ -81,13 +57,34 @@ inline auto estimate_leg(const leg_sample& sample, double rotation_share)
   const double rtt_credit = k_rtt_full_credit_ms
       / std::max(k_rtt_full_credit_ms, static_cast<double>(sample.rtt_ms));
 
-  estimate result;
-  result.available_kbps = capacity_kbps * (1.0 - retransmit_share) * rtt_credit;
-  const double units = std::round(result.available_kbps / k_kbps_per_weight);
-  result.weight =
-      static_cast<std::uint32_t>(std::clamp(units,
-                                            static_cast<double>(k_min_weight),
-                                            static_cast<double>(k_max_weight)));
-  return result;
+  return capacity_kbps * (1.0 - retransmit_share) * rtt_credit;
+}
+
+// One weight per entry, in the same order. The largest capacity gets
+// k_max_weight and the rest keep their ratio to it, so a 2 Mbit/s leg beside a
+// 20 Mbit/s one is 10:100 -- not 100:100.
+inline auto assign_weights(const std::vector<double>& available_kbps)
+    -> std::vector<std::uint32_t>
+{
+  std::vector<std::uint32_t> weights(available_kbps.size(),
+                                     static_cast<std::uint32_t>(k_min_weight));
+
+  double best = 0.0;
+  for (double kbps : available_kbps) {
+    best = std::max(best, kbps);
+  }
+  if (best <= 0.0) {
+    return weights;
+  }
+
+  for (std::size_t i = 0; i < available_kbps.size(); ++i) {
+    const double kbps = std::max(0.0, available_kbps[i]);
+    const double units = std::round(kbps / best * k_max_weight);
+    weights[i] = static_cast<std::uint32_t>(
+        std::clamp(units,
+                   static_cast<double>(k_min_weight),
+                   static_cast<double>(k_max_weight)));
+  }
+  return weights;
 }
 }  // namespace bond_weight
