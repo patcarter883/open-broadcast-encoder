@@ -17,7 +17,8 @@
 auto stats::scale_encoder_bitrate_locked(double quality,
                                          cumulative_stats* stats,
                                          const encode_config& encode_config,
-                                         int* new_bitrate_out) -> bool
+                                         int* new_bitrate_out)
+    -> bitrate_scale::outcome
 {
   // The algorithm lives in bitrate_scale.cpp, NOT here, so the bonding rig's
   // ABR test and production cannot drift apart. One definition.
@@ -36,9 +37,11 @@ auto stats::scale_encoder_bitrate(double quality,
   std::lock_guard<std::mutex> guard(stats->mutex);
   // Read before the call: the scale function mutates `current_bitrate`.
   const int previous_kbps = stats->current_bitrate;
-  const bool moved = scale_encoder_bitrate_locked(
+  const auto outcome = scale_encoder_bitrate_locked(
       quality, stats, encode_config, new_bitrate_out);
-  if (moved) {
+  // A closed window is a decision even when the rate held; only a sample
+  // arriving inside the window decided nothing.
+  if (outcome != bitrate_scale::outcome::in_window) {
     // WAN telemetry carries no peer identity, so the leg is empty by design.
     abr::record_decision(*stats,
                          previous_kbps,
@@ -46,7 +49,7 @@ auto stats::scale_encoder_bitrate(double quality,
                          "wan_telemetry",
                          std::string {});
   }
-  return moved;
+  return outcome == bitrate_scale::outcome::moved;
 }
 
 auto stats::got_rist_statistics(const rist_stats& statistics,
@@ -86,17 +89,17 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
       // The leg recorded here is the identity of the sample handed to this
       // decision -- read for labelling only, from `sender_peer`, never from
       // `stats->peers`.
-      std::string leg = statistics.stats.sender_peer.cname;
-      if (leg.empty()) {
-        leg = "peer " + std::to_string(statistics.stats.sender_peer.peer_id);
-      }
+      const std::string leg =
+          abr::leg_label(statistics.stats.sender_peer.peer_id,
+                         statistics.stats.sender_peer.cname);
       const int previous_kbps = stats->current_bitrate;
-      returnVal =
+      const auto outcome =
           scale_encoder_bitrate_locked(statistics.stats.sender_peer.quality,
                                        stats,
                                        encode_config,
                                        new_bitrate_out);
-      if (returnVal) {
+      returnVal = outcome == bitrate_scale::outcome::moved;
+      if (outcome != bitrate_scale::outcome::in_window) {
         abr::record_decision(
             *stats, previous_kbps, stats->current_bitrate, "peer_quality", leg);
       }

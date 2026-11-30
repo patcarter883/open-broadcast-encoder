@@ -103,6 +103,9 @@ struct cumulative_stats
   // identity of the sample that drove it, read for labelling only; an empty
   // leg means the source carries no peer identity (WAN telemetry).
   int decision_delta_kbps = 0;
+  // The rate as it stood when this decision was recorded, so a reader cannot
+  // pair a delta from one window with a current_bitrate from another.
+  int decision_running_kbps = 0;
   std::string decision_trigger;
   std::string decision_leg;
   // Per-peer display state (4c): the latest sample per RIST peer identity, so

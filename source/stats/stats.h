@@ -9,6 +9,7 @@
 
 #include "RISTNet.h"
 #include "lib/lib.h"
+#include "stats/bitrate_scale.h"
 
 class user_interface;
 
@@ -25,17 +26,19 @@ public:
                                   const encode_config& encode_config,
                                   user_interface& ui,
                                   int* new_bitrate_out);
-  // As before, plus *new_bitrate_out so callers never re-read current_bitrate
-  // under a second lock.
+  // True when the rate moved. Callers that need "did a window close at all"
+  // use scale_encoder_bitrate_locked, which reports the outcome.
   static bool scale_encoder_bitrate(double quality,
                                     cumulative_stats* stats,
                                     const encode_config& encode_config,
                                     int* new_bitrate_out);
-  // As scale_encoder_bitrate, but the caller already holds stats->mutex.
-  static bool scale_encoder_bitrate_locked(double quality,
-                                           cumulative_stats* stats,
-                                           const encode_config& encode_config,
-                                           int* new_bitrate_out);
+  // As scale_encoder_bitrate, but the caller already holds stats->mutex and
+  // needs the window-close signal (a held window is still a decision).
+  static bitrate_scale::outcome scale_encoder_bitrate_locked(
+      double quality,
+      cumulative_stats* stats,
+      const encode_config& encode_config,
+      int* new_bitrate_out);
 
   static inline void push_bounded(std::deque<int>& d,
                                   int value,

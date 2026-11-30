@@ -26,16 +26,22 @@ auto steady_ms() -> int64_t
 auto scale_locked(double quality,
                   cumulative_stats* stats,
                   const encode_config& encode_config,
-                  int* new_bitrate_out) -> bool
+                  int* new_bitrate_out) -> outcome
 {
+  // Every exit writes the out-param: a caller must never read a previous tick's
+  // figure. A refusal decides nothing, so it is `in_window` unless a window
+  // closed -- and no window is evaluated on this path.
+  if (new_bitrate_out != nullptr) {
+    *new_bitrate_out = 0;
+  }
   if (stats == nullptr) {
-    return false;
+    return outcome::in_window;
   }
   if (encode_config.bitrate.load(std::memory_order_relaxed) <= 0) {
-    return false;
+    return outcome::in_window;
   }
   if (std::isnan(quality) || std::isinf(quality)) {
-    return false;
+    return outcome::in_window;
   }
 
   // --- the decision window -------------------------------------------------
@@ -55,7 +61,7 @@ auto scale_locked(double quality,
   if (stats->last_decision_ms != 0
       && now - stats->last_decision_ms < k_decision_interval_ms)
   {
-    return false;  // still inside the window: keep accumulating
+    return outcome::in_window;  // keep accumulating
   }
   const double sampled = stats->window_quality_count > 0
       ? stats->window_quality_sum / stats->window_quality_count
@@ -120,11 +126,13 @@ auto scale_locked(double quality,
 
   stats->previous_quality = sampled;
 
+  // The window has closed either way; `held` is a decision too, and that is the
+  // distinction the caller records on.
+  const outcome result = returnVal ? outcome::moved : outcome::held;
   if (new_bitrate_out != nullptr) {
-    *new_bitrate_out = returnVal ? stats->current_bitrate : 0;
+    *new_bitrate_out = result == outcome::moved ? stats->current_bitrate : 0;
   }
-
-  return returnVal;
+  return result;
 }
 
 }  // namespace bitrate_scale
