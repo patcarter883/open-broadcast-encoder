@@ -240,6 +240,21 @@ void user_interface::edit_uplinks()
   refresh_uplinks_label();
 }
 
+void user_interface::set_uplinks_allowed(bool allowed, std::string reason)
+{
+  if (btn_uplinks == nullptr || uplinks_allowed_ == allowed) {
+    return;
+  }
+  uplinks_allowed_ = allowed;
+  if (allowed) {
+    btn_uplinks->activate();
+  } else {
+    btn_uplinks->deactivate();
+    btn_uplinks->tooltip(reason.c_str());
+  }
+  btn_uplinks->redraw();
+}
+
 void user_interface::refresh_uplinks_label()
 {
   if (btn_uplinks == nullptr || output_config_ptr == nullptr) {

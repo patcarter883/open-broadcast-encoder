@@ -108,7 +108,8 @@ void transport::oob_cb_func(
   }
 }
 
-auto transport::setup_rist_sender(output_config& output_c) -> bool
+auto transport::setup_rist_sender(output_config& output_c, bool single_leg)
+    -> bool
 {
   if (output_c.streams < 1) {
     output_c.streams = 1;
@@ -136,8 +137,11 @@ auto transport::setup_rist_sender(output_config& output_c) -> bool
   // librist logs a failed device bind and carries on over the default route, so
   // a silently unbound leg would look like a working one.
   std::string uplink_error;
-  std::vector<uplink::leg> resolved = uplink::resolve(
-      output_c.uplinks, net::list(), net::host_bind_style, uplink_error);
+  std::vector<uplink::leg> resolved =
+      uplink::resolve(uplink::wanted_uplinks(output_c.uplinks, single_leg),
+                      net::list(),
+                      net::host_bind_style,
+                      uplink_error);
   if (!uplink_error.empty()) {
     log_line(RIST_LOG_ERROR,
              std::format("[bond] Start refused: {}\n", uplink_error));

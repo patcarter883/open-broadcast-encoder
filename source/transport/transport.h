@@ -33,7 +33,10 @@ public:
   // Builds the RIST sender from the output configuration. Returns false when
   // the configuration is refused (a PSK this build cannot key), so the caller
   // refuses the Start instead of sending a stream that authenticates nothing.
-  auto setup_rist_sender(output_config& output_c) -> bool;
+  // `single_leg` overrides the uplink list: a bridged session has one link to
+  // the router, which does the bonding, so encoder-side legs cannot apply.
+  auto setup_rist_sender(output_config& output_c, bool single_leg = false)
+      -> bool;
   // Returns false when the RIST sender rejected the buffer: either no context
   // is live (initSender never ran, or rist-cpp's own sendData destroyed it
   // after a hard write error) or the write itself failed. The caller must stop

@@ -66,6 +66,8 @@
 
 app_context ctx;
 
+static bool current_session_is_bridged();
+
 namespace
 {
 // The machine's own name, so several encoders of the same build stay
@@ -97,6 +99,13 @@ void poll_stop_requested(void*)
   if (g_stop_requested != 0) {
     ctx.ui->request_close();
     return;  // hiding the main window ends Fl::run(), so stop polling
+  }
+  if (ctx.ui != nullptr) {
+    const bool bridged = current_session_is_bridged();
+    ctx.ui->set_uplinks_allowed(
+        !bridged,
+        "Bonding belongs to the router: a bridged session sends one link from "
+        "this encoder.");
   }
   Fl::repeat_timeout(0.25, poll_stop_requested);
 }
@@ -2365,7 +2374,14 @@ static bool run_transport()
   ctx.transporter->set_log_callback(&rist_log_cb);
   ctx.transporter->set_statistics_callback(&rist_stats_cb);
   ctx.transporter->set_oob_callback(&rist_oob_cb);
-  if (!ctx.transporter->setup_rist_sender(ctx.lib.output_cfg)) {
+  const bool bridged = current_session_is_bridged();
+  if (bridged && !ctx.lib.output_cfg.uplinks.empty()) {
+    transport_log(std::format(
+        "[bond] bridged session: {} configured uplink(s) ignored, the router "
+        "does the bonding and this encoder sends one link\n",
+        ctx.lib.output_cfg.uplinks.size()));
+  }
+  if (!ctx.transporter->setup_rist_sender(ctx.lib.output_cfg, bridged)) {
     // The transport already stated the reason in the transport pane; the
     // encode pane says the Start did not happen, in the one place the operator
     // looks after pressing the button.

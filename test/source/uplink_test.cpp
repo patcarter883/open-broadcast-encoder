@@ -136,6 +136,21 @@ TEST_CASE("a fixed weight below 1 is raised to 1, never left at duplicate",
   CHECK(*legs.front().weight == 1);
 }
 
+// A bridged session sends one link: the router does the bonding, so
+// encoder-side uplinks cannot apply and would otherwise open one peer per modem
+// to the router.
+TEST_CASE("a bridged session sends one link whatever uplinks are configured")
+{
+  const std::vector<uplink::config> configured {
+      {"wwan0", 90},
+      {"wwan1", 10},
+  };
+  CHECK(uplink::wanted_uplinks(configured, true).empty());
+  CHECK(uplink::wanted_uplinks(configured, false).size() == 2);
+  CHECK(uplink::wanted_uplinks({}, true).empty());
+  CHECK(uplink::wanted_uplinks({}, false).empty());
+}
+
 TEST_CASE("adapter names resolve to a device name or to a source address",
           "[adapters]")
 {

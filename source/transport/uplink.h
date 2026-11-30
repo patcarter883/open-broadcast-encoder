@@ -46,6 +46,14 @@ struct leg
   std::optional<std::uint32_t> weight;
 };
 
+// The uplinks a session actually sends over: a bridged session has one link to
+// the router, which owns the bond, so its configured uplinks cannot apply.
+inline auto wanted_uplinks(const std::vector<config>& configured, bool bridged)
+    -> std::vector<config>
+{
+  return bridged ? std::vector<config> {} : configured;
+}
+
 // The legs an output configuration sends over, in list order. An empty uplink
 // list yields the single default-route leg. Otherwise one leg per uplink; a
 // name that resolves to no `miface` value sets `error` and the caller must

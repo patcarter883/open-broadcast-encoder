@@ -175,6 +175,9 @@ public:
   // chosen one to output_config::uplinks, and removes the selected entry. The
   // model is written in place on the UI thread, so Save Settings persists it.
   void edit_uplinks();
+  // A bridged session sends one link, so the picker states why it is closed.
+  void set_uplinks_allowed(bool allowed, std::string reason);
+  bool uplinks_allowed_ = true;
   void lock();
   void unlock();
 
