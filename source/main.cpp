@@ -28,7 +28,6 @@
 #endif
 #include <atomic>
 
-#include <FL/Fl.H>
 #include <gst/gst.h>
 #include <gst/video/video.h>
 #include <nlohmann/json.hpp>
@@ -86,7 +85,7 @@ std::string machine_hostname()
 }
 
 // Written only by the signal handler, which may touch nothing but a
-// sig_atomic_t. The FLTK timeout below reads it on the UI thread and closes the
+// sig_atomic_t. The timer below reads it on the UI thread and closes the
 // window, so a signal takes the normal shutdown path and the settings still get
 // saved.
 volatile std::sig_atomic_t g_stop_requested = 0;
@@ -96,11 +95,11 @@ void request_stop(int)
   g_stop_requested = 1;
 }
 
-void poll_stop_requested(void*)
+void poll_stop_requested()
 {
   if (g_stop_requested != 0) {
     ctx.ui->request_close();
-    return;  // hiding the main window ends Fl::run(), so stop polling
+    return;  // hiding the main window ends the run loop, so stop polling
   }
   if (ctx.ui != nullptr) {
     const bool bridged = current_session_is_bridged();
@@ -109,7 +108,6 @@ void poll_stop_requested(void*)
         "Bonding belongs to the router: a bridged session sends one link from "
         "this encoder.");
   }
-  Fl::repeat_timeout(0.25, poll_stop_requested);
 }
 }  // namespace
 
@@ -414,18 +412,17 @@ auto measured_weight(const std::vector<uplink::config>& uplinks,
   return 0;
 }
 
-void bond_measure_apply(void* p)
+void bond_measure_apply(const bond_measure_post& post)
 {
-  std::unique_ptr<bond_measure_post> post(static_cast<bond_measure_post*>(p));
   if (ctx.ui == nullptr) {
     return;
   }
   const bool applied =
-      leg_calibration::apply(ctx.lib.output_cfg.uplinks, post->legs);
+      leg_calibration::apply(ctx.lib.output_cfg.uplinks, post.legs);
   if (applied) {
     save_settings_to_disk();
   }
-  for (const leg_calibration::leg_measure& leg : post->legs) {
+  for (const leg_calibration::leg_measure& leg : post.legs) {
     if (!leg.measured) {
       transport_log("[bond] " + leg.name + " not measured.\n");
       continue;
@@ -445,7 +442,7 @@ void bond_measure_apply(void* p)
   ctx.ui->refresh_uplinks_label();
   if (applied) {
     ctx.ui->set_upload_calibration(
-        std::format("weights set from {} legs", post->legs.size()), false);
+        std::format("weights set from {} legs", post.legs.size()), false);
     return;
   }
   ctx.ui->set_upload_calibration("no weight was set - a leg went unmeasured",
@@ -518,9 +515,9 @@ static void start_bond_calibration()
             break;
           }
         }
-        auto post = std::make_unique<bond_measure_post>();
+        auto post = std::make_shared<bond_measure_post>();
         post->legs = std::move(legs);
-        Fl::awake(bond_measure_apply, post.release());
+        ctx.ui->post([post] { bond_measure_apply(*post); });
       });
   if (!started) {
     ctx.ui->set_upload_calibration("already measuring", false);
@@ -766,50 +763,26 @@ static void warn_upload_below_payload();
 static void ensure_hosted_watchdog();
 static void stop_hosted_watchdog();
 
-// Reflect the encode lifecycle in the UI. This is called from the SEND thread,
-// and the UI thread holds the FLTK lock while it joins that thread on Stop --
-// so touching the lock here deadlocks the whole application (confirmed by a
-// backtrace: pthread_mutex_lock <- Fl_Posix_System_Driver::lock() <-
-// set_encode_state, on a thread the UI was joining). Fl::awake queues the
-// update instead: the callback runs on the UI thread, which already owns the
-// lock, and this thread never waits for it.
-namespace
-{
-struct encode_state_post
-{
-  std::string text;
-  bool failed;
-  bool calibrate_enabled;
-};
-
-void encode_state_apply(void* p)
-{
-  std::unique_ptr<encode_state_post> post(static_cast<encode_state_post*>(p));
-  if (ctx.ui == nullptr) {
-    return;
-  }
-  ctx.ui->set_encode_state(post->text, post->failed);
-  // DT-28: calibration is a PRE-START action, so the button is off while a
-  // stream is starting or up. The bridge refuses a mid-stream probe itself --
-  // the plugin's pre-start guard -- and this is the operator-facing half of the
-  // same rule, so the answer arrives before the press rather than after it.
-  ctx.ui->set_bridge_calibrate_enabled(post->calibrate_enabled);
-  // The upload probe is a pre-start action for the same reason, and writes test
-  // traffic at the session's own destination: off while a stream is up.
-  ctx.ui->set_upload_calibrate_enabled(post->calibrate_enabled);
-}
-}  // namespace
-
+// Reflect the encode lifecycle in the UI. This is called from the SEND thread;
+// the setters take the UI lock themselves, and Stop releases it before joining
+// this thread.
 static void publish_encode_state(encode_state state)
 {
   if (ctx.ui == nullptr) {
     return;
   }
-  auto post = std::make_unique<encode_state_post>(encode_state_post {
-      encode_state_text(state),
-      state == encode_state::failed,
-      state == encode_state::idle || state == encode_state::failed});
-  Fl::awake(encode_state_apply, post.release());
+  // DT-28: calibration is a PRE-START action, so both buttons are off while a
+  // stream is starting or up. The bridge refuses a mid-stream probe itself --
+  // the plugin's pre-start guard -- and this is the operator-facing half of the
+  // same rule, so the answer arrives before the press rather than after it.
+  const bool calibrate_enabled =
+      state == encode_state::idle || state == encode_state::failed;
+  ctx.ui->set_encode_state(encode_state_text(state),
+                           state == encode_state::failed);
+  ctx.ui->set_bridge_calibrate_enabled(calibrate_enabled);
+  // The upload probe is a pre-start action for the same reason, and writes test
+  // traffic at the session's own destination: off while a stream is up.
+  ctx.ui->set_upload_calibrate_enabled(calibrate_enabled);
 }
 
 // Set by the sender thread as its last act. A stop waits on this instead of
@@ -906,12 +879,11 @@ static void run_loop()
                            ? encode_state::failed
                            : encode_state::idle);
 
-  // NOTE: we do NOT rist_destroy() here. stop() runs on the FLTK thread holding
-  // Fl::lock() and joins this thread; if we tore the sender down here,
-  // librist's stats callback (which takes Fl::lock()) would deadlock against
-  // that join. The sender is left connected-but-silent (callbacks nulled in
-  // stop()) and is destroyed on the NEXT Start (run_transport(), this thread)
-  // or at exit (after Fl::run() returns, when no Fl::lock is held).
+  // NOTE: we do NOT rist_destroy() here. stop() joins this thread from the UI
+  // thread; if we tore the sender down here, librist's stats callback (which
+  // takes the UI lock) would deadlock against that join. The sender is left
+  // connected-but-silent (callbacks nulled in stop()) and is destroyed on the
+  // NEXT Start (run_transport(), this thread) or at exit, when no lock is held.
 }
 
 // ---------------------------------------------------------------------------
@@ -1856,10 +1828,10 @@ static void run()
   // reason to refuse the Start, but the operator is never left to discover it.
   warn_upload_below_payload();
 
-  // No join while the UI thread holds the FLTK lock: the preview worker reports
-  // through encode_log(), which takes Fl::lock(), so a join taken under the
-  // lock deadlocks the application. ui.cpp's start() releases the event loop's
-  // lock around this call and reclaims it afterwards, so the join below runs
+  // No join while the UI thread holds the UI lock: the preview worker reports
+  // through encode_log(), which takes it, so a join taken under the lock
+  // deadlocks the application. ui.cpp's start() releases the event loop's lock
+  // around this call and reclaims it afterwards, so the join below runs
   // unlocked.
   //
   // The teardown itself is required, not cosmetic: preview and encode each
@@ -1903,9 +1875,8 @@ static auto stop_encode_and_join() -> end_session_flow::stop_outcome
   ctx.lib.is_running = false;
   // Silence the sender's callbacks (fast atomic stores — safe from any
   // thread). We do NOT destroy the transporter here: rist_destroy() must not
-  // run while the UI thread holds Fl::lock() and joins run_loop (librist's
-  // stats callback takes Fl::lock() → deadlock). It is destroyed at the next
-  // Start or at exit.
+  // run while the UI thread joins run_loop (librist's stats callback takes the
+  // UI lock and would deadlock). It is destroyed at the next Start or at exit.
   if (ctx.transporter) {
     ctx.transporter->set_statistics_callback(nullptr);
     ctx.transporter->set_oob_callback(nullptr);
@@ -2605,10 +2576,10 @@ static void run_preview_pipeline(const std::string& pipeline_str)
   ctx.lib.preview_running = false;
 }
 
-// Run a blocking preview pipeline on a dedicated thread so the FLTK main
-// thread keeps dispatching events. Called from the UI button callback; a
-// synchronous run_preview_pipeline() here would block Fl::run() and freeze
-// the whole UI until the preview window closes.
+// Run a blocking preview pipeline on a dedicated thread so the UI thread keeps
+// dispatching events. Called from the UI button callback; a synchronous
+// run_preview_pipeline() here would block the run loop and freeze the whole UI
+// until the preview window closes.
 static void start_preview_thread(std::string pipeline_str)
 {
   if (ctx.lib.preview_thread.joinable()) {
@@ -2969,22 +2940,22 @@ auto main(int argc, char** argv) -> int
   ctx.ui->show(argc, argv);
 
   // A signal must take the SAME path as the window's close button. Settings are
-  // persisted after Fl::run() returns, so a process killed by SIGTERM (a
+  // persisted after run_ui() returns, so a process killed by SIGTERM (a
   // service stop, a system shutdown, an operator's kill) used to persist
   // nothing at all — hand-typed values such as the backplane URL were lost
   // without a trace.
   std::signal(SIGTERM, request_stop);
   std::signal(SIGINT, request_stop);
-  Fl::add_timeout(0.25, poll_stop_requested);
+  ctx.ui->start_timer(250, poll_stop_requested);
 
   const int result = ctx.ui->run_ui();
 
-  // Fl::run() returns with the main thread still holding the FLTK lock taken in
+  // run_ui() returns with the main thread still holding the lock taken in
   // init_ui(). Release it BEFORE teardown: ctx.transporter.reset() below calls
   // rist_destroy(), which joins librist's sender thread — and an in-flight
-  // stats callback (rist_stats_cb -> Fl::lock()) would deadlock against the
-  // join if we kept holding the lock. Releasing it lets that callback finish so
-  // the join (and thus Exit) completes instead of freezing. Teardown code
+  // stats callback (rist_stats_cb -> ui lock) would deadlock against the join
+  // if we kept holding the lock. Releasing it lets that callback finish so the
+  // join (and thus Exit) completes instead of freezing. Teardown code
   // re-takes the lock per-mutation (transport_log_append etc.) as needed.
   ctx.ui->unlock();
 

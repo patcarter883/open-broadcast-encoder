@@ -220,6 +220,74 @@ user_interface::user_interface(std::function<void()> measure_all)
   init_link_peer_rows();
 }
 
+user_interface::~user_interface()
+{
+  std::vector<posted_task*> left;
+  {
+    std::lock_guard<std::mutex> guard(post_mutex);
+    left.swap(posted_tasks);
+  }
+  // With the loop gone these can never run, so teardown is what frees them.
+  for (posted_task* task : left) {
+    delete task;
+  }
+}
+
+void user_interface::post(std::function<void()> task)
+{
+  auto* slot = new posted_task {this, std::move(task)};
+  {
+    std::lock_guard<std::mutex> guard(post_mutex);
+    posted_tasks.push_back(slot);
+  }
+  if (Fl::awake(&user_interface::run_posted, slot) != 0) {
+    take_posted(slot);  // refused by the queue: it will never run
+  }
+}
+
+bool user_interface::take_posted(posted_task* task)
+{
+  {
+    std::lock_guard<std::mutex> guard(post_mutex);
+    auto it = std::find(posted_tasks.begin(), posted_tasks.end(), task);
+    if (it == posted_tasks.end()) {
+      return false;
+    }
+    posted_tasks.erase(it);
+  }
+  delete task;
+  return true;
+}
+
+void user_interface::run_posted(void* data)
+{
+  auto* task = static_cast<posted_task*>(data);
+  user_interface* ui = task->ui;
+  std::function<void()> fn = std::move(task->fn);
+  if (ui->take_posted(task)) {
+    fn();
+  }
+}
+
+void user_interface::start_timer(int ms, std::function<void()> tick)
+{
+  timer_tick = std::move(tick);
+  timer_seconds = static_cast<double>(ms) / 1000.0;
+  // The timeout queue belongs to the loop, so arming it goes through post().
+  post([this]
+       { Fl::add_timeout(timer_seconds, &user_interface::run_timer, this); });
+}
+
+void user_interface::run_timer(void* data)
+{
+  auto* ui = static_cast<user_interface*>(data);
+  ui->timer_tick();
+  // A hidden window is a run loop about to return, so the repeat has no home.
+  if (ui->main_window != nullptr && ui->main_window->shown()) {
+    Fl::repeat_timeout(ui->timer_seconds, &user_interface::run_timer, ui);
+  }
+}
+
 // The per-peer leg rows (4c). Created here, on the UI thread, once: the RIST
 // stats thread only sets values and shows/hides them, so no widget is ever
 // allocated from a callback thread.

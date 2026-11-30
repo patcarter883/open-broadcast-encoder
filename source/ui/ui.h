@@ -43,6 +43,9 @@ class user_interface
 {
 public:
   user_interface(std::function<void()> measure_all = {});
+  ~user_interface() override;
+  void post(std::function<void()> task) override;
+  void start_timer(int ms, std::function<void()> tick) override;
   void show(int argc, char** argv) override;
   void layout() override;
   void init_ui_callbacks(input_config* input_c,
@@ -122,6 +125,20 @@ public:
   void unlock() override;
 
 private:
+  // A posted task: owned until its callback runs or teardown frees it.
+  struct posted_task
+  {
+    user_interface* ui;
+    std::function<void()> fn;
+  };
+  mutable std::mutex post_mutex;
+  std::vector<posted_task*> posted_tasks;
+  static void run_posted(void* data);
+  // Frees `task` if it is still queued; false means something already ran it.
+  bool take_posted(posted_task* task);
+  std::function<void()> timer_tick;
+  double timer_seconds = 0.0;
+  static void run_timer(void* data);
   Fl_Text_Buffer transport_log_buffer;
   Fl_Text_Buffer encode_log_buffer;
   // Lines logged before init_ui_callbacks binds the buffers are held here and

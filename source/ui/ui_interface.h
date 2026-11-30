@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,11 +30,16 @@ struct link_stats_view
 };
 
 // Everything main.cpp drives the UI through: the contract a front end
-// implements.
+// implements. Every method is safe to call from any thread; the implementation
+// marshals to its UI thread.
 class ui_interface
 {
 public:
   virtual ~ui_interface() = default;
+  // Runs `task` on the UI thread: the model may only be written there.
+  virtual void post(std::function<void()> task) = 0;
+  // Repeats `tick` every `ms` milliseconds on the UI thread.
+  virtual void start_timer(int ms, std::function<void()> tick) = 0;
   // Shows the window and then walks the flex tree once, so the layout the
   // design file describes is what is actually on screen.
   virtual void show(int argc, char** argv) = 0;
