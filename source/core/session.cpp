@@ -196,7 +196,10 @@ auto session::start() -> bool
   }
   const bool started = host_->start();
   if (started) {
-    lib_.is_running.store(true);
+    // A host may report accepted and then fail at once; the state, not the
+    // return value, says whether a sender is live.
+    lib_.is_running.store(state() == session_state::starting
+                          || state() == session_state::streaming);
   }
   return started;
 }

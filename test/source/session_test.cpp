@@ -26,6 +26,17 @@ struct counter
   }
 };
 
+struct failing_start_host : core::session_host
+{
+  auto start() -> bool override { return true; }
+  auto stop() -> bool override { return true; }
+  auto state() const -> core::session_state override
+  {
+    return core::session_state::failed;
+  }
+  void set_bitrate(int) override {}
+};
+
 struct fake_host : core::session_host
 {
   int starts = 0;
@@ -375,6 +386,21 @@ TEST_CASE("a failed stop reports false and leaves the library running")
   CHECK(lib.is_running.load());
   CHECK(host.stops == 1);
   CHECK(session.state() == core::session_state::streaming);
+}
+
+// A host that accepts a start and fails immediately must not leave the library
+// claiming it is running: the UI would grey out Start on a dead encoder.
+TEST_CASE("a start that fails instantly does not leave the library running")
+{
+  library lib {};
+  counter saved;
+  failing_start_host host;  // start() true, state() failed
+  core::session s {lib, std::ref(saved), &host};
+
+  CHECK(s.start());
+  CHECK_FALSE(s.running());
+  CHECK_FALSE(lib.is_running.load());
+  CHECK(s.state() == core::session_state::failed);
 }
 
 TEST_CASE("a null host refuses start and stop and changes nothing")
