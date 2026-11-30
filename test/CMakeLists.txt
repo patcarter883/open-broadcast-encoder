@@ -574,3 +574,12 @@ target_link_libraries(status_collect_test PRIVATE Catch2::Catch2WithMain status_
 
 catch_discover_tests(status_collect_test)
 
+
+# The command table: one named surface for the callbacks the UI and the HTTP API
+# both drive, so the verb-to-handler map is pinned without a window or a socket.
+add_executable(commands_test source/commands_test.cpp)
+target_include_directories(commands_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(commands_test PRIVATE cxx_std_20)
+target_link_libraries(commands_test PRIVATE Catch2::Catch2WithMain commands_lib)
+
+catch_discover_tests(commands_test)

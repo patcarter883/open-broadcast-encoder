@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Pat Carter
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <functional>
+#include <string>
+
+namespace core
+{
+
+enum class verb
+{
+  start,
+  stop,
+  save_settings,
+  hosted_allocate,
+  hosted_sign_in,
+  hosted_sign_out,
+  hosted_end_session,
+  bridge_find,
+  bridge_claim,
+  bridge_apply,
+  bridge_calibrate,
+  calibrate_upload,
+  preview_start,
+  preview_stop,
+  set_bitrate,
+  apply_config_patch,
+};
+
+struct command
+{
+  verb id = verb::start;
+  std::string arg;  // bitrate in kbit/s, a JSON config patch, or empty
+};
+
+class command_table
+{
+public:
+  using handler = std::function<void(const std::string&)>;
+
+  static constexpr std::size_t verb_count = 16;
+
+  // A second bind for one verb replaces the first.
+  void bind(verb id, handler h);
+  [[nodiscard]] auto bound(verb id) const -> bool;
+  // False when the verb carries no handler.
+  [[nodiscard]] auto dispatch(const command& c) const -> bool;
+
+private:
+  // Indexed by the verb's ordinal, so the enumerators must stay dense.
+  std::array<handler, verb_count> handlers_ {};
+};
+
+[[nodiscard]] auto verb_name(verb id) -> const char*;
+
+}  // namespace core

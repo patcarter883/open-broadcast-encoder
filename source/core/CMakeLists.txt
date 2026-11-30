@@ -30,3 +30,17 @@ target_compile_features(status_lib PUBLIC cxx_std_20)
 target_link_libraries(status_lib PUBLIC
     nlohmann_json::nlohmann_json
 )
+
+add_library(commands_lib STATIC)
+
+target_sources(commands_lib ${warning_guard}
+  PUBLIC
+    commands.h
+    commands.cpp
+)
+
+target_include_directories(commands_lib PUBLIC
+    ${CMAKE_SOURCE_DIR}/source
+)
+
+target_compile_features(commands_lib PUBLIC cxx_std_20)

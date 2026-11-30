@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Pat Carter
+
+#include <cstddef>
+#include <iterator>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "core/commands.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+namespace
+{
+
+constexpr core::verb all_verbs[] = {
+    core::verb::start,
+    core::verb::stop,
+    core::verb::save_settings,
+    core::verb::hosted_allocate,
+    core::verb::hosted_sign_in,
+    core::verb::hosted_sign_out,
+    core::verb::hosted_end_session,
+    core::verb::bridge_find,
+    core::verb::bridge_claim,
+    core::verb::bridge_apply,
+    core::verb::bridge_calibrate,
+    core::verb::calibrate_upload,
+    core::verb::preview_start,
+    core::verb::preview_stop,
+    core::verb::set_bitrate,
+    core::verb::apply_config_patch,
+};
+
+constexpr const char* all_names[] = {
+    "start",
+    "stop",
+    "save_settings",
+    "hosted_allocate",
+    "hosted_sign_in",
+    "hosted_sign_out",
+    "hosted_end_session",
+    "bridge_find",
+    "bridge_claim",
+    "bridge_apply",
+    "bridge_calibrate",
+    "calibrate_upload",
+    "preview_start",
+    "preview_stop",
+    "set_bitrate",
+    "apply_config_patch",
+};
+
+using call = std::pair<std::size_t, std::string>;
+
+}  // namespace
+
+TEST_CASE("each verb dispatches to its own handler with its own argument")
+{
+  static_assert(std::size(all_verbs) == std::size(all_names));
+
+  core::command_table table;
+  std::vector<call> seen;
+  for (std::size_t i = 0; i < std::size(all_verbs); ++i) {
+    table.bind(all_verbs[i],
+               [&seen, i](const std::string& arg)
+               { seen.emplace_back(i, arg); });
+  }
+
+  for (std::size_t i = 0; i < std::size(all_verbs); ++i) {
+    seen.clear();
+    const std::string arg = "arg-" + std::to_string(i);
+    const core::command c {all_verbs[i], arg};
+
+    REQUIRE(table.dispatch(c));
+
+    REQUIRE(seen.size() == 1);
+    CHECK(seen[0].first == i);
+    CHECK(seen[0].second == arg);
+  }
+}
+
+TEST_CASE("an unbound verb reports false and calls nothing")
+{
+  core::command_table table;
+  bool bound_called = false;
+  table.bind(core::verb::start,
+             [&bound_called](const std::string&) { bound_called = true; });
+
+  CHECK(table.bound(core::verb::start));
+  CHECK_FALSE(table.bound(core::verb::stop));
+
+  CHECK_FALSE(table.dispatch({core::verb::stop, ""}));
+  CHECK_FALSE(bound_called);
+
+  CHECK_FALSE(table.dispatch({core::verb::preview_stop, "x"}));
+  CHECK_FALSE(bound_called);
+}
+
+TEST_CASE("re-binding a verb replaces the first handler")
+{
+  core::command_table table;
+  int first = 0;
+  int second = 0;
+  table.bind(core::verb::stop, [&first](const std::string&) { ++first; });
+  table.bind(core::verb::stop, [&second](const std::string&) { ++second; });
+
+  REQUIRE(table.dispatch({core::verb::stop, ""}));
+
+  CHECK(first == 0);
+  CHECK(second == 1);
+}
+
+TEST_CASE("verb_name is distinct and non-empty for every verb")
+{
+  std::set<std::string> names;
+  for (std::size_t i = 0; i < std::size(all_verbs); ++i) {
+    const char* name = core::verb_name(all_verbs[i]);
+    REQUIRE(name != nullptr);
+    CHECK_FALSE(std::string(name).empty());
+    CHECK(std::string(name) == all_names[i]);
+    names.insert(name);
+  }
+
+  CHECK(names.size() == std::size(all_verbs));
+}
