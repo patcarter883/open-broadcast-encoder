@@ -29,9 +29,18 @@
 //
 //   available = carried / share * (1 - retx) * rtt_credit
 //
-// The mapping is deliberately absolute (kbps per weight unit) rather than
-// normalised per bond, so one leg's weight says the same thing whether it is
-// bonded with one other leg or five.
+// The weight handed to librist is UNITLESS: the sender runs a weighted
+// round-robin over `weight_counter`, counting down by each peer's weight and
+// resetting at the bond's total (udp.c), so only weight/total_weight decides a
+// leg's share -- 25:100 rotates exactly as 1:4 does.
+//
+// That is why the kbps -> weight conversion below has to be calibrated rather
+// than merely proportional: it fixes what "weight 100" MEANS in kbps, and the
+// k_max_weight clamp then bounds how much of the bond one leg may claim. Get
+// the conversion's unit wrong and the clamp bites at the wrong capacity, which
+// distorts the RATIO for mid-speed legs even though the scale itself cancels.
+// One leg's weight therefore says the same thing whether it is bonded with one
+// other leg or five.
 namespace bond_weight
 {
 struct leg_sample
