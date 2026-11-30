@@ -400,6 +400,17 @@ target_link_libraries(leg_calibration_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(leg_calibration_test)
 
+# Why a per-leg calibration cannot start: header-only, so every refusal and the
+# precedence between them are pinned with no probe, no sender and no socket.
+add_executable(bond_calibration_guard_test
+    source/bond_calibration_guard_test.cpp
+)
+target_include_directories(bond_calibration_guard_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(bond_calibration_guard_test PRIVATE cxx_std_20)
+target_link_libraries(bond_calibration_guard_test PRIVATE Catch2::Catch2WithMain)
+
+catch_discover_tests(bond_calibration_guard_test)
+
 # --- Encoder-side bonding: two peers, two interfaces, real libRIST -----------
 #
 # This one runs the real sender, because the assertion is on librist's own bind

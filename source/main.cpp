@@ -43,6 +43,8 @@
 #include "bridge/mdns.h"
 #include "bridge/reporting.h"
 #include "bridge/ubus.h"
+#include "calibrate/bond_calibration_guard.h"
+#include "calibrate/leg_calibration.h"
 #include "calibrate/probe_lifecycle.h"
 #include "calibrate/probe_policy.h"
 #include "calibrate/rist_probe.h"
@@ -390,6 +392,140 @@ static void calibrate_upload()
   transport_log("Uplink probe: ramping the sender to " + destination
                 + " from the " + std::to_string(encode_kbps)
                 + " kbps encode rate.\n");
+}
+
+// Why a per-leg run may not start: the guard is pure and shared with the tests.
+namespace
+{
+// The weights are config: they land on the UI thread, never on the worker.
+struct bond_measure_post
+{
+  std::vector<leg_calibration::leg_measure> legs;
+};
+
+auto measured_weight(const std::vector<uplink::config>& uplinks,
+                     const std::string& name) -> int
+{
+  for (const uplink::config& u : uplinks) {
+    if (u.name == name) {
+      return u.fixed_weight;
+    }
+  }
+  return 0;
+}
+
+void bond_measure_apply(void* p)
+{
+  std::unique_ptr<bond_measure_post> post(static_cast<bond_measure_post*>(p));
+  if (ctx.ui == nullptr) {
+    return;
+  }
+  const bool applied =
+      leg_calibration::apply(ctx.lib.output_cfg.uplinks, post->legs);
+  save_settings_to_disk();
+  for (const leg_calibration::leg_measure& leg : post->legs) {
+    if (!leg.measured) {
+      transport_log("[bond] " + leg.name + " not measured.\n");
+      continue;
+    }
+    if (!applied) {
+      transport_log(std::format("[bond] {} measured {} kbps -> no weight set\n",
+                                leg.name,
+                                static_cast<int>(leg.capacity_kbps)));
+      continue;
+    }
+    transport_log(
+        std::format("[bond] {} measured {} kbps -> weight {}\n",
+                    leg.name,
+                    static_cast<int>(leg.capacity_kbps),
+                    measured_weight(ctx.lib.output_cfg.uplinks, leg.name)));
+  }
+  ctx.ui->refresh_uplinks_label();
+  if (applied) {
+    ctx.ui->set_upload_calibration(
+        std::format("weights set from {} legs", post->legs.size()), false);
+    return;
+  }
+  ctx.ui->set_upload_calibration("no weight was set - a leg went unmeasured",
+                                 true);
+}
+}  // namespace
+
+// One worker for every leg, and the first failed leg ends the loop.
+static void start_bond_calibration()
+{
+  if (ctx.ui == nullptr) {
+    return;
+  }
+  const bond_calibration::refusal why = bond_calibration::start_refusal(
+      current_session_is_bridged(),
+      ctx.lib.is_running.load(std::memory_order_acquire),
+      ctx.lib.output_cfg.uplinks.size(),
+      g_probe.running());
+  if (why != bond_calibration::refusal::none) {
+    ctx.ui->set_upload_calibration(bond_calibration::refusal_text(why), true);
+    transport_log(std::format("Bond calibration: {}.\n",
+                              bond_calibration::refusal_text(why)));
+    return;
+  }
+  std::vector<std::string> names;
+  names.reserve(ctx.lib.output_cfg.uplinks.size());
+  for (const uplink::config& u : ctx.lib.output_cfg.uplinks) {
+    names.push_back(u.name);
+  }
+  const std::string destination = ctx.lib.output_cfg.address;
+  const int encode_kbps =
+      ctx.lib.encode_cfg.bitrate.load(std::memory_order_relaxed);
+  stop_upload_probe();
+  if (ctx.transporter == nullptr) {
+    ctx.transporter = std::make_unique<transport>();
+  }
+  const bool started = g_probe.start(
+      [names, destination, encode_kbps]
+      {
+        std::vector<leg_calibration::leg_measure> legs;
+        for (std::size_t i = 0; i < names.size(); ++i) {
+          const std::string& name = names[i];
+          ctx.ui->set_upload_calibration(
+              std::format("measuring {} ({}/{})", name, i + 1, names.size()),
+              false);
+          output_config probe_cfg = ctx.lib.output_cfg;
+          probe_cfg.uplinks = {{name, 100}};
+          probe_cfg.bandwidth = calibrate::probe_bandwidth_kbps(encode_kbps);
+          ctx.transporter->destroy_sender();
+          if (!ctx.transporter->setup_rist_sender(probe_cfg)) {
+            transport_log("Bond calibration: the sender would not bind " + name
+                          + " to " + destination + ".\n");
+            legs.push_back({name, false, 0.0});
+            break;
+          }
+          const upload_probe::hooks hooks {
+              .keep_running =
+                  []
+              {
+                return !g_probe.cancel_requested()
+                    && !ctx.lib.is_running.load(std::memory_order_acquire);
+              },
+          };
+          const upload_probe::outcome outcome =
+              calibrate::run_probe(*ctx.transporter, encode_kbps, hooks);
+          ctx.transporter->destroy_sender();
+          legs.push_back(
+              {name, outcome.ok, static_cast<double>(outcome.upload_kbps)});
+          if (!outcome.ok) {
+            break;
+          }
+        }
+        auto post = std::make_unique<bond_measure_post>();
+        post->legs = std::move(legs);
+        Fl::awake(bond_measure_apply, post.release());
+      });
+  if (!started) {
+    ctx.ui->set_upload_calibration("already measuring", false);
+    return;
+  }
+  transport_log("Bond calibration: measuring " + std::to_string(names.size())
+                + " legs to " + destination + ".\n");
 }
 
 // Whether THIS allocation should run the ramp (calibrate/probe_policy.h): the
@@ -2727,7 +2863,7 @@ auto main(int argc, char** argv) -> int
   // Before the UI exists: its Start and Stop buttons call through this.
   g_session = std::make_unique<core::session>(ctx.lib, settings::save, &g_host);
 
-  user_interface ui;
+  user_interface ui([] { start_bond_calibration(); });
   ctx.ui = &ui;
   ctx.ui->init_ui();
   ctx.ui->set_ndi_available(ndi_available);

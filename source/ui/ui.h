@@ -39,7 +39,7 @@
 class user_interface : public ui_widgets
 {
 public:
-  user_interface();
+  user_interface(std::function<void()> measure_all = {});
   // Shows the window and then walks the flex tree once, so the layout the
   // design file describes is what is actually on screen.
   void show(int argc, char** argv);
@@ -102,6 +102,9 @@ public:
   // The probe writes test traffic to the destination, so it is unavailable
   // while a stream is up -- the same rule the bridge's calibrate follows.
   void set_upload_calibrate_enabled(bool on);
+  // "Uplinks" or "Uplinks (2)": the pane's one indication that a bond is
+  // configured, without opening the picker.
+  void refresh_uplinks_label();
   // Hosted sign-in state. Same rules: takes the FLTK lock, so it is safe from a
   // background thread, and the token is never rendered -- only set/not-set.
   void set_hosted_state(const std::string& text, bool is_error);
@@ -268,9 +271,8 @@ private:
   // allocation can move the encoder's target, and that write must not happen on
   // a worker thread.
   output_config* output_config_ptr = nullptr;
-  // "Uplinks" or "Uplinks (2)": the pane's one indication that a bond is
-  // configured, without opening the picker.
-  void refresh_uplinks_label();
+  // The Measure all press in the picker: main runs the per-leg probe.
+  std::function<void()> measure_all_uplinks_;
   void start(FuncPtr start_funcptr);
   void stop(FuncPtr stop_funcptr);
   void save_settings(FuncPtr save_settings_funcptr);

@@ -70,10 +70,12 @@ class uplink_dialog : public Fl_Window
 {
 public:
   uplink_dialog(std::vector<uplink::config>& uplinks,
-                std::vector<net::adapter> adapters)
+                std::vector<net::adapter> adapters,
+                std::function<void()> measure_all)
       : Fl_Window(600, 330, "Bond uplinks")
       , uplinks_(uplinks)
       , adapters_(std::move(adapters))
+      , measure_all_(std::move(measure_all))
   {
     auto* caption = new Fl_Box(20, 16, 95, 25, "Adapter");
     caption->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
@@ -115,6 +117,13 @@ public:
     auto* done = new Fl_Button(480, 286, 100, 28, "Done");
     done->callback(done_cb, this);
 
+    auto* measure = new Fl_Button(20, 286, 130, 28, "Measure all");
+    measure->callback(measure_all_cb, this);
+    measure->tooltip("Probe each uplink in turn and set the bond weights");
+    if (!measure_all_) {
+      measure->deactivate();
+    }
+
     end();
     set_modal();
     refresh();
@@ -129,6 +138,7 @@ private:
   Fl_Choice* choice_ = nullptr;
   Fl_Input* weight_ = nullptr;
   Fl_Hold_Browser* browser_ = nullptr;
+  std::function<void()> measure_all_;
 
   void refresh()
   {
@@ -183,13 +193,24 @@ private:
   {
     static_cast<uplink_dialog*>(self)->hide();
   }
+  static void measure_all_cb(Fl_Widget*, void* self)
+  {
+    auto* dialog = static_cast<uplink_dialog*>(self);
+    if (!dialog->measure_all_) {
+      return;
+    }
+    // The pane behind the dialog carries the progress, so it closes first.
+    dialog->hide();
+    dialog->measure_all_();
+  }
 };
 }  // namespace
 
 // The widget tree is generated: ui.fld -> ui_widgets.{h,cpp} (see ui.h). The
 // base constructor has already created every widget by the time this runs, so
 // this body carries only what the design file cannot express.
-user_interface::user_interface()
+user_interface::user_interface(std::function<void()> measure_all)
+    : measure_all_uplinks_(std::move(measure_all))
 {
   // A floor for the window, not just a size. The panels' rows are fixed-height,
   // so shrinking the window past the height of the stack makes those rows
@@ -227,7 +248,8 @@ void user_interface::edit_uplinks()
   }
   // The adapter set is read here, not at construction: a modem that appeared
   // after launch is offered the next time the picker is opened.
-  uplink_dialog dialog(output_config_ptr->uplinks, net::list());
+  uplink_dialog dialog(
+      output_config_ptr->uplinks, net::list(), measure_all_uplinks_);
   // Over the pane that opened it, not at the screen origin.
   dialog.position(main_window->x() + (main_window->w() - dialog.w()) / 2,
                   main_window->y() + (main_window->h() - dialog.h()) / 2);
