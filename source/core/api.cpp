@@ -222,6 +222,7 @@ struct api_server::impl
       listener.join();
     }
     server.reset();
+    port = 0;  // A stopped server has no port for a client to build a URL from.
   }
 };
 
