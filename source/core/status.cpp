@@ -1,27 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Pat Carter
+
 // All JSON knowledge for the status document lives here: the header stays
 // dependency-free so the UI and the API can include it without nlohmann.
+
+#include <cmath>
+#include <utility>
 
 #include "core/status.h"
 
 #include <nlohmann/json.hpp>
 
-namespace core {
-namespace {
+namespace core
+{
+namespace
+{
 
-const char* to_text(link_state s) {
+const char* to_text(link_state s)
+{
   switch (s) {
-    case link_state::idle: return "idle";
-    case link_state::starting: return "starting";
-    case link_state::streaming: return "streaming";
-    case link_state::failed: return "failed";
+    case link_state::idle:
+      return "idle";
+    case link_state::starting:
+      return "starting";
+    case link_state::streaming:
+      return "streaming";
+    case link_state::failed:
+      return "failed";
   }
-  return "idle";
+  // Reachable only when link_state gains an enumerator. Never fall back to
+  // "idle": a live or failed link reported as idle is the one wrong answer a
+  // client would act on. No default label — it would suppress -Wswitch.
+  return "unknown";
 }
 
 // ordered_json, not json: the document reads in the order the struct declares
 // its members, which is the order the dashboard and the API documentation use.
-nlohmann::ordered_json peer_to_json(const peer_row& p) {
-  return nlohmann::ordered_json{
+nlohmann::ordered_json peer_to_json(const peer_row& p)
+{
+  return nlohmann::ordered_json {
       {"peer", p.peer},
       {"leg", p.leg},
       {"mbps", p.mbps},
@@ -31,8 +48,9 @@ nlohmann::ordered_json peer_to_json(const peer_row& p) {
   };
 }
 
-nlohmann::ordered_json decision_to_json(const abr_decision& d) {
-  return nlohmann::ordered_json{
+nlohmann::ordered_json decision_to_json(const abr_decision& d)
+{
+  return nlohmann::ordered_json {
       {"at_ms", d.at_ms},
       {"delta_kbps", d.delta_kbps},
       {"running_kbps", d.running_kbps},
@@ -43,7 +61,8 @@ nlohmann::ordered_json decision_to_json(const abr_decision& d) {
 
 }  // namespace
 
-std::string to_json(const status_snapshot& s) {
+std::string to_json(const status_snapshot& s)
+{
   nlohmann::ordered_json j;
 
   j["encoder_name"] = s.encoder_name;
@@ -67,21 +86,26 @@ std::string to_json(const status_snapshot& s) {
   j["rate_owner"] = s.rate_owner;
   // Explicitly null when nothing has been decided yet: the one key a client may
   // find absent-in-meaning, and it is never omitted.
-  j["last_decision"] = s.last_decision ? decision_to_json(*s.last_decision) : nlohmann::ordered_json(nullptr);
+  j["last_decision"] = s.last_decision ? decision_to_json(*s.last_decision)
+                                       : nlohmann::ordered_json(nullptr);
   j["uplink_headroom_kbps"] = s.uplink_headroom_kbps;
 
   // link
   j["bandwidth_kbps"] = s.bandwidth_kbps;
   j["bandwidth_avg_kbps"] = s.bandwidth_avg_kbps;
   j["quality_pct"] = s.quality_pct;
-  j["retransmit_pct"] = s.retransmit_pct;
+  // A non-finite ratio is reported as zero (the tree's "0 means not measured"),
+  // never as null: the schema promises numbers.
+  j["retransmit_pct"] =
+      std::isfinite(s.retransmit_pct) ? s.retransmit_pct : 0.0;
   j["packets"] = s.packets;
   j["rtt_ms"] = s.rtt_ms;
   j["rtt_avg_ms"] = s.rtt_avg_ms;
   j["wan_quality"] = s.wan_quality;
   j["wan_rtt_ms"] = s.wan_rtt_ms;
   nlohmann::ordered_json peers = nlohmann::ordered_json::array();
-  for (const auto& p : s.peers) peers.push_back(peer_to_json(p));
+  for (const auto& p : s.peers)
+    peers.push_back(peer_to_json(p));
   j["peers"] = std::move(peers);
 
   // session
@@ -100,7 +124,9 @@ std::string to_json(const status_snapshot& s) {
 
   j["uptime_s"] = s.uptime_s;
 
-  return j.dump();
+  // Strings come from devices; a truncated UTF-8 byte must not throw a status
+  // poll, so invalid sequences are replaced rather than rejected.
+  return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
 }  // namespace core

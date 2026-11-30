@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Pat Carter
+
 // The encoder's status document: plain data describing everything the operator
 // dashboard shows, plus its JSON form. This is the leaf of the module -- it
 // carries no FLTK, GStreamer, Qt or JSON header, so the UI, the HTTP API and
@@ -10,41 +13,52 @@
 #include <string>
 #include <vector>
 
-namespace core {
+namespace core
+{
 
 // The seam's own copy of the link state. source/encode/encode.h holds the real
 // enum but includes GStreamer, and this module must stay dependency-free; the
 // collector maps between them.
-enum class link_state { idle, starting, streaming, failed };
+enum class link_state
+{
+  idle,
+  starting,
+  streaming,
+  failed
+};
 
-struct peer_row {
+struct peer_row
+{
   std::string peer;  // "10.9.0.14:5000"
-  std::string leg;   // "wan-1"; empty when the bond has a single implicit leg
+  std::string leg;  // "wan-1"; empty when the bond has a single implicit leg
   int mbps = 0;
   int quality_pct = 0;
   int rtt_ms = 0;
   double retransmit_pct = 0.0;
 };
 
-// The adaptive bitrate's last decision, recorded where it is made (Task 2 fills
-// this in; today it is carried, not populated).
-struct abr_decision {
+// The adaptive bitrate's last decision, recorded where it is made.
+struct abr_decision
+{
   std::int64_t at_ms = 0;  // steady-clock ms, 0 = never decided
-  int delta_kbps = 0;      // negative = step down
+  int delta_kbps = 0;  // negative = step down
   int running_kbps = 0;
-  std::string trigger;     // "peer_quality", "wan_telemetry", "ceiling", "manual"
-  std::string leg;         // the peer/leg that caused it; empty for wan telemetry
+  std::string trigger;  // "peer_quality", "wan_telemetry", "ceiling", "manual"
+  std::string leg;  // the peer/leg that caused it; empty for wan telemetry
 };
 
-struct status_snapshot {
+struct status_snapshot
+{
   std::string encoder_name;
 
   link_state state = link_state::idle;
-  std::string state_text;  // "Streaming", "Failed: …" -- the words the operator sees
+  std::string
+      state_text;  // "Streaming", "Failed: …" -- the words the operator sees
 
   // input
   std::string input_summary;  // "MPEG-TS · port 5001"
-  std::string input_status;   // measured/reported line, e.g. "recev · 1080p30 · 4:2:0-8"
+  std::string
+      input_status;  // measured/reported line, e.g. "recv · 1080p30 · 4:2:0-8"
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   std::uint32_t fps = 0;
@@ -72,8 +86,9 @@ struct status_snapshot {
   // session
   std::string session_id;
   std::string destination;
-  std::string session_state;  // portal's word: "allocated", "running", "ended", "" when unknown
-  std::string psk_state;      // "set" | "not set" -- never the key
+  std::string session_state;  // portal's word: "allocated", "running", "ended",
+                              // "" when unknown
+  std::string psk_state;  // "set" | "not set" -- never the key
   bool destination_from_backplane = false;
 
   // bridge (only meaningful when one is in the path)
