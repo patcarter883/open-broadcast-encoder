@@ -575,6 +575,16 @@ target_link_libraries(status_collect_test PRIVATE Catch2::Catch2WithMain status_
 catch_discover_tests(status_collect_test)
 
 
+# The control API: a real socket, so the routes, bearer and token file are pinned.
+add_executable(api_test source/api_test.cpp)
+target_include_directories(api_test PRIVATE ${CMAKE_SOURCE_DIR}/source
+    ${CMAKE_SOURCE_DIR}/external)
+target_compile_features(api_test PRIVATE cxx_std_20)
+target_link_libraries(api_test PRIVATE Catch2::Catch2WithMain commands_lib
+    status_lib nlohmann_json::nlohmann_json httplib_ssl)
+
+catch_discover_tests(api_test)
+
 # The command table: one named surface for the callbacks the UI and the HTTP API
 # both drive, so the verb-to-handler map is pinned without a window or a socket.
 add_executable(commands_test source/commands_test.cpp)

@@ -137,4 +137,19 @@ TEST_CASE("a value outside the enum is refused, not indexed")
   CHECK_FALSE(table.bound(stray));
   CHECK_FALSE(table.dispatch({stray, ""}));
   CHECK(std::string(core::verb_name(stray)) == "unknown");
+  CHECK_FALSE(core::verb_from_name("unknown").has_value());
+}
+
+TEST_CASE("verb_from_name inverts verb_name for every verb")
+{
+  for (std::size_t i = 0; i < std::size(all_verbs); ++i) {
+    const auto back = core::verb_from_name(core::verb_name(all_verbs[i]));
+    REQUIRE(back.has_value());
+    CHECK(*back == all_verbs[i]);
+    CHECK(core::verb_name(*back) == std::string(all_names[i]));
+  }
+
+  CHECK_FALSE(core::verb_from_name("").has_value());
+  CHECK_FALSE(core::verb_from_name("set_bitrate ").has_value());
+  CHECK_FALSE(core::verb_from_name("SET_BITRATE").has_value());
 }

@@ -6,7 +6,9 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace core
 {
@@ -57,5 +59,7 @@ private:
 };
 
 [[nodiscard]] auto verb_name(verb id) -> const char*;
+// The inverse of verb_name; nullopt for a name the table does not know.
+[[nodiscard]] auto verb_from_name(std::string_view name) -> std::optional<verb>;
 
 }  // namespace core

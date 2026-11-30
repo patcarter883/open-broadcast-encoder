@@ -75,4 +75,14 @@ auto verb_name(verb id) -> const char*
   return index_of(id, i) ? names[i] : "unknown";
 }
 
+auto verb_from_name(std::string_view name) -> std::optional<verb>
+{
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    if (name == names[i]) {
+      return static_cast<verb>(i);
+    }
+  }
+  return std::nullopt;
+}
+
 }  // namespace core

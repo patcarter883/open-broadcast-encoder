@@ -37,10 +37,22 @@ target_sources(commands_lib ${warning_guard}
   PUBLIC
     commands.h
     commands.cpp
+    api.h
+    api.cpp
 )
 
 target_include_directories(commands_lib PUBLIC
     ${CMAKE_SOURCE_DIR}/source
+    ${CMAKE_SOURCE_DIR}/external
 )
 
 target_compile_features(commands_lib PUBLIC cxx_std_20)
+
+# PUBLIC for the reason in source/control/CMakeLists.txt: consumers recompile
+# api.cpp and inherit the TLS define and the OpenSSL link from here.
+target_link_libraries(commands_lib PUBLIC
+    nlohmann_json::nlohmann_json
+    httplib_ssl
+    Threads::Threads
+    status_lib
+)
