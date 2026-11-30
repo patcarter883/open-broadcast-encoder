@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Pat Carter
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <utility>
 
 #include "core/status.h"
@@ -15,23 +17,43 @@ namespace core
 {
 namespace
 {
-// librist's sender_peer.bandwidth is bits per second.
-auto to_mbps(double bps) -> int
+// Corrupt counters or samples must not paint an impossible figure on the wall.
+auto clamp_pct(double pct) -> double
 {
-  return static_cast<int>(std::lround(bps / 1e6));
+  if (!std::isfinite(pct)) {
+    return 0.0;
+  }
+  return std::clamp(pct, 0.0, 100.0);
+}
+
+// A uint64 bits/s figure can exceed int; pin it, never wrap.
+auto clamped_int(double v) -> int
+{
+  if (!std::isfinite(v)) {
+    return 0;
+  }
+  constexpr double kMax = static_cast<double>(std::numeric_limits<int>::max());
+  return static_cast<int>(std::lround(std::clamp(v, 0.0, kMax)));
+}
+
+// librist's sender_peer.bandwidth is bits per second.
+auto to_mbps(std::uint64_t bps) -> int
+{
+  return clamped_int(static_cast<double>(bps) / 1e6);
 }
 
 auto to_kbps(double bps) -> int
 {
-  return static_cast<int>(std::lround(bps / 1000.0));
+  return clamped_int(bps / 1000.0);
 }
 
-auto retransmit_pct(std::int64_t retransmitted, std::int64_t sent) -> double
+auto retransmit_pct(std::uint64_t retransmitted, std::uint64_t sent) -> double
 {
-  if (sent <= 0) {
+  if (sent == 0) {
     return 0.0;
   }
-  return 100.0 * static_cast<double>(retransmitted) / static_cast<double>(sent);
+  return clamp_pct(100.0 * static_cast<double>(retransmitted)
+                   / static_cast<double>(sent));
 }
 }  // namespace
 
@@ -73,26 +95,23 @@ status_snapshot collect_status(const cumulative_stats& stats,
     peer_row row;
     row.peer = entry.label;
     row.leg = bonded ? entry.label : std::string {};
-    row.mbps = to_mbps(static_cast<double>(entry.bandwidth));
-    row.quality_pct = static_cast<int>(std::lround(entry.quality));
+    row.mbps = to_mbps(entry.bandwidth);
+    row.quality_pct = static_cast<int>(std::lround(clamp_pct(entry.quality)));
     row.rtt_ms = static_cast<int>(entry.rtt_ms);
-    row.retransmit_pct =
-        retransmit_pct(static_cast<std::int64_t>(entry.retransmitted),
-                       static_cast<std::int64_t>(entry.sent));
+    row.retransmit_pct = retransmit_pct(entry.retransmitted, entry.sent);
     bond_kbps += static_cast<double>(entry.bandwidth) / 1000.0;
     snap.peers.push_back(std::move(row));
   }
 
   const peer_stats::aggregate total = stats.peers.total();
-  snap.quality_pct = static_cast<int>(std::lround(total.quality));
+  snap.quality_pct = static_cast<int>(std::lround(clamp_pct(total.quality)));
   snap.rtt_ms = static_cast<int>(total.rtt_ms);
   snap.rtt_avg_ms = snap.rtt_ms;
-  snap.bandwidth_kbps = static_cast<int>(std::lround(bond_kbps));
+  snap.bandwidth_kbps = clamped_int(bond_kbps);
   snap.bandwidth_avg_kbps = to_kbps(static_cast<double>(stats.bandwidth_avg));
   snap.packets = stats.total_packets_sum;
   snap.retransmit_pct =
-      retransmit_pct(static_cast<std::int64_t>(stats.retransmitted_packets_sum),
-                     static_cast<std::int64_t>(stats.total_packets_sum));
+      retransmit_pct(stats.retransmitted_packets_sum, stats.total_packets_sum);
   snap.wan_quality = stats.wan_quality;
   snap.wan_rtt_ms = stats.wan_rtt;
 

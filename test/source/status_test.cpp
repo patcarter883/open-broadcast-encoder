@@ -237,6 +237,101 @@ TEST_CASE("A non-finite ratio is a number, not null", "[seam][status]")
   CHECK(j["peers"][0]["retransmit_pct"] == 0.0);
 }
 
+TEST_CASE("Invalid UTF-8 in a string field still yields parsable JSON",
+          "[seam][status]")
+{
+  core::status_snapshot s;
+  s.encoder_name = "obc-\xff\xfe";
+  s.destination = "rist://\xc3\x28.invalid:5000";
+  s.bridge_state =
+      "cl\xff"
+      "aimed";
+  s.width = 1920;
+  s.uptime_s = 77;
+  core::peer_row p;
+  p.peer = "10.9.0.\xff:5000";
+  s.peers.push_back(p);
+
+  const auto text = core::to_json(s);
+  const auto j = nlohmann::json::parse(text);
+
+  CHECK(j["encoder_name"].get<std::string>().rfind("obc-", 0) == 0);
+  CHECK(j["encoder_name"].get<std::string>().find('\xff') == std::string::npos);
+  CHECK(j["state"] == "idle");
+  CHECK(j["width"] == 1920);
+  CHECK(j["uptime_s"] == 77);
+  CHECK(j["peers"].size() == 1);
+  CHECK(j["peers"][0]["peer"].get<std::string>().find('\xff')
+        == std::string::npos);
+  CHECK(j["peers"][0]["mbps"] == 0);
+}
+
+TEST_CASE("Hostile characters round-trip exactly", "[seam][status]")
+{
+  const std::string hostile =
+      std::string("q\"b\\s\n\t\r\x01\x1f") + "naïve → 名";
+
+  core::status_snapshot s;
+  s.encoder_name = hostile;
+  s.state_text = hostile;
+  s.destination = hostile;
+  core::peer_row p;
+  p.peer = hostile;
+  p.leg = hostile;
+  s.peers.push_back(p);
+
+  const auto j = nlohmann::ordered_json::parse(core::to_json(s));
+
+  CHECK(j["encoder_name"].get<std::string>() == hostile);
+  CHECK(j["state_text"].get<std::string>() == hostile);
+  CHECK(j["destination"].get<std::string>() == hostile);
+  CHECK(j["peers"][0]["peer"].get<std::string>() == hostile);
+  CHECK(j["peers"][0]["leg"].get<std::string>() == hostile);
+  CHECK(keys_of(j) == top_level_keys());
+}
+
+TEST_CASE("A packet count at UINT64_MAX round-trips without loss",
+          "[seam][status]")
+{
+  constexpr std::uint64_t kMax = std::numeric_limits<std::uint64_t>::max();
+
+  core::status_snapshot s;
+  s.packets = kMax;
+  s.uptime_s = kMax;
+
+  const auto text = core::to_json(s);
+  const auto j = nlohmann::json::parse(text);
+
+  CHECK(j["packets"].is_number_unsigned());
+  CHECK(j["packets"].get<std::uint64_t>() == kMax);
+  CHECK(j["uptime_s"].is_number_unsigned());
+  CHECK(j["uptime_s"].get<std::uint64_t>() == kMax);
+  CHECK(text.find("18446744073709551615") != std::string::npos);
+}
+
+TEST_CASE("An all-zero peer row is numbers, never null", "[seam][status]")
+{
+  core::status_snapshot s;
+  s.peers.push_back(core::peer_row {});
+
+  const auto j = nlohmann::ordered_json::parse(core::to_json(s));
+  const auto& row = j["peers"][0];
+
+  CHECK(row["peer"] == "");
+  CHECK(row["leg"] == "");
+  CHECK(row["mbps"].is_number_integer());
+  CHECK(row["mbps"] == 0);
+  CHECK(row["quality_pct"].is_number_integer());
+  CHECK(row["quality_pct"] == 0);
+  CHECK(row["rtt_ms"].is_number_integer());
+  CHECK(row["rtt_ms"] == 0);
+  CHECK(row["retransmit_pct"].is_number_float());
+  CHECK(row["retransmit_pct"] == 0.0);
+  for (const std::string& key : keys_of(row)) {
+    CHECK_FALSE(row[key].is_null());
+  }
+}
+
 TEST_CASE("A key-bearing destination is reported verbatim, never as a new key",
           "[seam][status]")
 {

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Pat Carter
 
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 #include "core/status.h"
@@ -132,6 +134,105 @@ TEST_CASE("retransmits with nothing sent answer zero, not a division",
   CHECK(snap.peers[0].retransmit_pct == Catch::Approx(0.0));
   CHECK(snap.retransmit_pct == Catch::Approx(0.0));
   CHECK(snap.peers[0].mbps == 1);
+}
+
+TEST_CASE("a retransmit rate above 100% is clamped, the counters stay raw",
+          "[status_collect]")
+{
+  cumulative_stats stats;
+  add_peer(stats, 1, "wan-1", 90.0, 40, 1000000, 100, 50);
+  add_peer(stats, 2, "wan-2", 80.0, 60, 1000000, 10, 40);
+  stats.total_packets_sum = 110;
+  stats.retransmitted_packets_sum = 90;
+
+  const core::status_snapshot snap =
+      core::collect_status(stats, core::collect_context {});
+
+  REQUIRE(snap.peers.size() == 2);
+  CHECK(snap.peers[0].retransmit_pct == Catch::Approx(50.0));
+  CHECK(snap.peers[1].retransmit_pct == Catch::Approx(100.0));
+  CHECK(snap.retransmit_pct == Catch::Approx(100.0 * 90.0 / 110.0));
+  CHECK(snap.retransmit_pct <= 100.0);
+  CHECK(stats.peers.peers()[1].retransmitted == 40);
+  CHECK(stats.peers.peers()[1].sent == 10);
+}
+
+TEST_CASE("a quality sample outside 0-100 is clamped, not displayed",
+          "[status_collect]")
+{
+  cumulative_stats stats;
+  add_peer(stats, 1, "wan-1", 137.0, 40, 1000000, 1000, 10);
+  add_peer(stats, 2, "wan-2", -5.0, 60, 1000000, 1000, 10);
+
+  const core::status_snapshot snap =
+      core::collect_status(stats, core::collect_context {});
+
+  REQUIRE(snap.peers.size() == 2);
+  CHECK(snap.peers[0].quality_pct == 100);
+  CHECK(snap.peers[1].quality_pct == 0);
+  CHECK(snap.quality_pct == 0);
+}
+
+TEST_CASE("three legs: the aggregate names the worst leg and never flatters it",
+          "[status_collect]")
+{
+  cumulative_stats stats;
+  add_peer(stats, 1, "wan-1", 96.0, 30, 8000000, 1000, 10);
+  add_peer(stats, 2, "wan-2", 71.0, 210, 4000000, 2000, 120);
+  add_peer(stats, 3, "wan-3", 88.0, 55, 2000000, 500, 50);
+  stats.total_packets_sum = 3500;
+  stats.retransmitted_packets_sum = 180;
+
+  const core::status_snapshot snap =
+      core::collect_status(stats, core::collect_context {});
+
+  REQUIRE(snap.peers.size() == 3);
+  CHECK(snap.peers[2].leg == "wan-3");
+  CHECK(snap.peers[2].retransmit_pct == Catch::Approx(10.0));
+
+  CHECK(snap.quality_pct == 71);
+  CHECK(snap.rtt_ms == 210);
+  CHECK(snap.bandwidth_kbps == 14000);
+  CHECK(snap.packets == 3500);
+  CHECK(snap.retransmit_pct == Catch::Approx(180.0 / 35.0));
+  CHECK(snap.retransmit_pct <= snap.peers[2].retransmit_pct);
+  CHECK(snap.quality_pct == snap.peers[1].quality_pct);
+}
+
+TEST_CASE("an enormous bandwidth does not overflow the Mbps figure",
+          "[status_collect]")
+{
+  constexpr std::uint64_t kHuge = std::numeric_limits<std::uint64_t>::max() / 2;
+
+  cumulative_stats stats;
+  add_peer(stats, 1, "wan-1", 90.0, 40, kHuge, 1000, 0);
+  add_peer(stats, 2, "wan-2", 90.0, 40, kHuge, 1000, 0);
+
+  const core::status_snapshot snap =
+      core::collect_status(stats, core::collect_context {});
+
+  REQUIRE(snap.peers.size() == 2);
+  CHECK(snap.peers[0].mbps == std::numeric_limits<int>::max());
+  CHECK(snap.peers[0].mbps > 0);
+  CHECK(snap.bandwidth_kbps == std::numeric_limits<int>::max());
+}
+
+TEST_CASE("nothing sent and nothing retransmitted is zero percent",
+          "[status_collect]")
+{
+  cumulative_stats stats;
+  add_peer(stats, 1, "wan-1", 90.0, 40, 1000000, 0, 0);
+  stats.total_packets_sum = 0;
+  stats.retransmitted_packets_sum = 0;
+
+  const core::status_snapshot snap =
+      core::collect_status(stats, core::collect_context {});
+
+  REQUIRE(snap.peers.size() == 1);
+  CHECK(std::isfinite(snap.peers[0].retransmit_pct));
+  CHECK(snap.peers[0].retransmit_pct == Catch::Approx(0.0));
+  CHECK(std::isfinite(snap.retransmit_pct));
+  CHECK(snap.retransmit_pct == Catch::Approx(0.0));
 }
 
 TEST_CASE("a recorded decision is carried, an unstamped one never happened",

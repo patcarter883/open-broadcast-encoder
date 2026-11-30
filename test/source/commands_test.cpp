@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <iterator>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -138,6 +139,39 @@ TEST_CASE("a value outside the enum is refused, not indexed")
   CHECK_FALSE(table.dispatch({stray, ""}));
   CHECK(std::string(core::verb_name(stray)) == "unknown");
   CHECK_FALSE(core::verb_from_name("unknown").has_value());
+}
+
+TEST_CASE("verb_from_name rejects near misses of a real verb")
+{
+  for (const char* name : {"", "startx", "START", " start", "start ", "st"}) {
+    INFO("name: '" << name << "'");
+    CHECK_FALSE(core::verb_from_name(name).has_value());
+  }
+
+  CHECK(core::verb_from_name("start").has_value());
+}
+
+TEST_CASE("a handler that throws propagates out of dispatch")
+{
+  core::command_table table;
+  int ran = 0;
+  table.bind(core::verb::start,
+             [&ran](const std::string&)
+             {
+               ++ran;
+               throw std::runtime_error("handler failed");
+             });
+
+  CHECK_THROWS_AS(table.dispatch({core::verb::start, ""}), std::runtime_error);
+  CHECK(ran == 1);
+  CHECK(table.bound(core::verb::start));
+
+  struct handler_error
+  {
+  };
+  table.bind(core::verb::stop,
+             [](const std::string&) { throw handler_error {}; });
+  CHECK_THROWS_AS(table.dispatch({core::verb::stop, ""}), handler_error);
 }
 
 TEST_CASE("verb_from_name inverts verb_name for every verb")
