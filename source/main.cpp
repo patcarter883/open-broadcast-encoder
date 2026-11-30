@@ -701,8 +701,10 @@ static auto rist_stats_cb(const rist_stats& stats)
     // got_rist_statistics reports the new bitrate itself under its single lock;
     // no second lock here, which also closes the window in which the OOB
     // callback could change current_bitrate between the decision and this read.
+    // stats:: predates ui_interface and takes the concrete type.
+    user_interface& ui = *static_cast<user_interface*>(ctx.ui);
     if (stats::got_rist_statistics(
-            stats, &ctx.lib.stats, ctx.lib.encode_cfg, *ctx.ui, &new_bitrate)
+            stats, &ctx.lib.stats, ctx.lib.encode_cfg, ui, &new_bitrate)
         && encoder_snapshot)
     {
       encoder_snapshot->set_encode_bitrate(new_bitrate);
@@ -731,8 +733,10 @@ static void rist_oob_cb(const uint8_t* data, size_t size)
 
   if (ctx.ui != nullptr) {
     ctx.ui->lock();
-    ctx.ui->wan_quality_output->value(std::to_string(tel.link_quality).c_str());
-    ctx.ui->wan_rtt_output->value(std::to_string(rtt_ms).c_str());
+    static_cast<user_interface*>(ctx.ui)->wan_quality_output->value(
+        std::to_string(tel.link_quality).c_str());
+    static_cast<user_interface*>(ctx.ui)->wan_rtt_output->value(
+        std::to_string(rtt_ms).c_str());
     ctx.ui->unlock();
   }
 

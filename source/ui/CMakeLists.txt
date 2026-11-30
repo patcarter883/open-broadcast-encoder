@@ -84,9 +84,13 @@ add_custom_command(
   VERBATIM
 )
 
+# A plain header in target_sources trips ninja's dyndep assertion here.
+set_source_files_properties(ui_interface.h PROPERTIES HEADER_FILE_ONLY TRUE)
+
 target_sources(ui_lib ${warning_guard}
   PUBLIC
     ui.cpp
+    ui_interface.h
     ${UI_GEN_CPP}
 )
 

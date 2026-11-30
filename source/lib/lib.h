@@ -20,7 +20,7 @@
 class encode;
 class transport;
 struct ndi_input;
-class user_interface;
+class ui_interface;
 
 enum class input_mode : std::uint8_t
 {
@@ -325,7 +325,7 @@ auto redact(std::string text) -> std::string;
 struct app_context
 {
   library lib;
-  user_interface* ui = nullptr;
+  ui_interface* ui = nullptr;
   std::unique_ptr<transport> transporter;
   std::unique_ptr<ndi_input> ndi;
 };
