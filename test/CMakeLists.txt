@@ -564,3 +564,13 @@ target_compile_features(status_test PRIVATE cxx_std_20)
 target_link_libraries(status_test PRIVATE Catch2::Catch2WithMain status_lib)
 catch_discover_tests(status_test)
 
+# Task 3: the collector. It reads a cumulative_stats sample and plain context
+# values and fills the status document, so the mapping (and the bytes/s -> Mbps
+# and kbps conversions) is pinned with no UI, no pipeline and no sender.
+add_executable(status_collect_test source/status_collect_test.cpp)
+target_include_directories(status_collect_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(status_collect_test PRIVATE cxx_std_20)
+target_link_libraries(status_collect_test PRIVATE Catch2::Catch2WithMain status_lib)
+
+catch_discover_tests(status_collect_test)
+
