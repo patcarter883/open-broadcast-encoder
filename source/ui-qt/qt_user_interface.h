@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Pat Carter
+
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "ui/ui_interface.h"
+
+class QApplication;
+class QLabel;
+class QMainWindow;
+class QPlainTextEdit;
+class QTableWidget;
+class QToolButton;
+
+// The Qt front end: the same contract as the FLTK console, in a QApplication.
+class qt_user_interface final : public ui_interface
+{
+public:
+  explicit qt_user_interface(std::function<void()> measure_all = {});
+  ~qt_user_interface() override;
+
+  void post(std::function<void()> task) override;
+  void start_timer(int ms, std::function<void()> tick) override;
+  void show(int argc, char** argv) override;
+  void layout() override;
+  void init_ui_callbacks(input_config* input_c,
+                         encode_config* encode_c,
+                         output_config* output_c,
+                         std::string* encoder_name,
+                         bridge_control_config* bridge_c,
+                         hosted_config* hosted_c,
+                         FuncPtr start_funcptr,
+                         FuncPtr stop_funcptr,
+                         FuncPtr ndi_refresh_funcptr,
+                         FuncPtr input_rist_address_funcptr,
+                         FuncPtr preview_src_funcptr,
+                         FuncPtr scaling_source_changed_funcptr,
+                         FuncPtr save_settings_funcptr,
+                         FuncPtr bridge_find_funcptr,
+                         FuncPtr bridge_claim_funcptr,
+                         FuncPtr bridge_apply_funcptr,
+                         FuncPtr bridge_calibrate_funcptr,
+                         FuncPtr calibrate_upload_funcptr,
+                         FuncPtr hosted_allocate_funcptr,
+                         FuncPtr hosted_signin_funcptr,
+                         FuncPtr hosted_signout_funcptr,
+                         FuncPtr hosted_end_session_funcptr,
+                         FuncPtr refresh_capture_funcptr) override;
+  void apply_settings(const input_config& input_c,
+                      const encode_config& encode_c,
+                      const output_config& output_c,
+                      const std::string& encoder_name,
+                      const bridge_control_config& bridge_c,
+                      const hosted_config& hosted_c) override;
+  void set_encode_state(const std::string& text, bool is_failed) override;
+  void set_input_status(const std::string& text) override;
+  void set_bridge_discovered(const std::string& uid,
+                             const std::string& address,
+                             const std::string& text,
+                             bool is_error) override;
+  void set_bridge_token(const std::string& token) override;
+  void set_bridge_message(const std::string& text, bool is_error) override;
+  void set_bridge_calibration(const std::string& text, bool is_error) override;
+  void set_bridge_calibrate_enabled(bool on) override;
+  void set_upload_calibration(const std::string& text, bool is_error) override;
+  void set_upload_calibrate_enabled(bool on) override;
+  void refresh_uplinks_label() override;
+  void set_hosted_state(const std::string& text, bool is_error) override;
+  void set_hosted_token(const std::string& token) override;
+  void set_hosted_session_held(bool held) override;
+  void set_stream_stopped() override;
+  void set_capture_sources(
+      const std::vector<std::pair<std::string, std::string>>& sources,
+      const std::string& message,
+      bool is_error) override;
+  void set_encoder_target(const std::string& url) override;
+  void set_session_psk(const std::string& psk, int psk_aes) override;
+  void set_link_peers(const std::vector<std::string>& rows) override;
+  void set_link_stats(const link_stats_view& view) override;
+  void set_wan_telemetry(int quality, int rtt_ms) override;
+  void set_hosted_ids(long device_id, long bridge_id) override;
+  void transport_log_append(const std::string& msg) const override;
+  void encode_log_append(const std::string& msg) const override;
+  void init_ui() override;
+  int run_ui() override;
+  void request_close() override;
+  void add_ndi_choices(const std::vector<std::string>& choice_names) override;
+  void clear_ndi_choices() override;
+  void set_ndi_available(bool available) override;
+  void choose_capture_input(input_config* input_config) override;
+  void refresh_capture(FuncPtr refresh_capture_funcptr) override;
+  void edit_uplinks() override;
+  void set_uplinks_allowed(bool allowed, std::string reason) override;
+  void lock() override;
+  void unlock() override;
+
+private:
+  void build_shell();
+  void apply_theme();
+
+  std::unique_ptr<QApplication> app_;
+  std::unique_ptr<QMainWindow> window_;
+  QLabel* state_chip_ = nullptr;
+  QLabel* status_message_ = nullptr;
+  QLabel* tile_bandwidth_ = nullptr;
+  QLabel* tile_quality_ = nullptr;
+  QLabel* tile_rtt_ = nullptr;
+  QLabel* tile_packets_ = nullptr;
+  QLabel* tile_retransmit_ = nullptr;
+  QTableWidget* peers_ = nullptr;
+  QToolButton* uplinks_button_ = nullptr;
+  QPlainTextEdit* transport_log_ = nullptr;
+  QPlainTextEdit* encode_log_ = nullptr;
+  std::function<void()> measure_all_;
+};

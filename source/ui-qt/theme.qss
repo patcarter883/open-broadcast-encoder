@@ -1,0 +1,158 @@
+/* The 004 console dashboard palette, as Qt style rules. */
+
+QMainWindow,
+QWidget {
+    background: #0e1114;
+    color: #dbe2e8;
+    font-size: 13px;
+}
+
+QWidget#rail {
+    background: #0c0f12;
+    border-right: 1px solid #242a31;
+}
+
+QLabel#mark {
+    background: #10262e;
+    border: 1px solid #1c4a58;
+    border-radius: 8px;
+    color: #35c8f0;
+    font-weight: 700;
+    font-size: 12px;
+}
+
+QToolButton#railButton {
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    color: #78838d;
+    font-size: 15px;
+}
+
+QToolButton#railButton:hover:enabled {
+    background: #171c22;
+    color: #dbe2e8;
+}
+
+QToolButton#railButton:checked {
+    background: #10262e;
+    color: #35c8f0;
+    border: 1px solid #1c4a58;
+}
+
+QToolButton#railButton:disabled {
+    color: #3a4149;
+}
+
+QWidget#railSep {
+    background: #242a31;
+}
+
+QLabel#title {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+QLabel#subtitle {
+    color: #78838d;
+    font-size: 12px;
+}
+
+QLabel#stateChip {
+    background: #0d1f16;
+    border: 1px solid #1f4a32;
+    border-radius: 7px;
+    color: #3ddc84;
+    padding: 4px 10px;
+}
+
+QLabel#stateChip[failed="true"] {
+    background: #1f0d0d;
+    border-color: #4a2020;
+    color: #ff5d5d;
+}
+
+QTabBar#tabRow::tab {
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: #8b959e;
+    padding: 8px 12px;
+}
+
+QTabBar#tabRow::tab:selected {
+    border-bottom-color: #35c8f0;
+    color: #dbe2e8;
+}
+
+QWidget#tile {
+    background: #16191d;
+    border: 1px solid #242a31;
+    border-radius: 9px;
+}
+
+QLabel#tileCaption {
+    color: #78838d;
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+
+QLabel#tileValue {
+    color: #dbe2e8;
+    font-family: "monospace";
+    font-size: 17px;
+    font-weight: 600;
+}
+
+QTableWidget#peers {
+    background: #12161a;
+    border: 1px solid #242a31;
+    border-radius: 9px;
+    font-family: "monospace";
+    gridline-color: transparent;
+}
+
+QTableWidget#peers::item {
+    border-bottom: 1px solid #1b2026;
+    padding: 4px 12px;
+}
+
+QWidget#logStrip {
+    background: #12161a;
+    border: 1px solid #242a31;
+    border-radius: 9px;
+}
+
+QLabel#logCaption {
+    color: #78838d;
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    padding: 4px 2px 0 2px;
+}
+
+QPlainTextEdit {
+    background: #0f1317;
+    border: 1px solid #242a31;
+    border-radius: 6px;
+    color: #a8b2bb;
+    font-family: "monospace";
+    font-size: 12px;
+    selection-background-color: #1c4a58;
+}
+
+QStatusBar {
+    background: #0c0f12;
+    border-top: 1px solid #242a31;
+    color: #78838d;
+}
+
+QStatusBar::item {
+    border: 0;
+}
+
+QLabel#statusMessage {
+    color: #78838d;
+    font-size: 12px;
+}

@@ -654,3 +654,12 @@ target_compile_features(session_probe_test PRIVATE cxx_std_20)
 target_link_libraries(session_probe_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(session_probe_test)
+
+# The Qt front end opens headlessly. Registered only for OB_UI=qt, where the
+# qt_ui_smoke target exists; the offscreen platform is the test's, not the code's.
+if(OB_UI STREQUAL "qt")
+  add_test(NAME qt_ui_smoke COMMAND qt_ui_smoke)
+  set_tests_properties(qt_ui_smoke PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 30)
+endif()

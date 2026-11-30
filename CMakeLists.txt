@@ -22,6 +22,14 @@ set(CMAKE_BUILD_PARALLEL_LEVEL 16)
 
 include(cmake/variables.cmake)
 
+# The front end: `fltk` is the shipped console and the default, `qt` is the
+# migration target and links Qt6::Widgets instead of the FLTK external.
+option(OB_UI "UI toolkit" "fltk")
+
+if(NOT OB_UI STREQUAL "fltk" AND NOT OB_UI STREQUAL "qt")
+  message(FATAL_ERROR "OB_UI is '${OB_UI}': choose fltk or qt.")
+endif()
+
 include(cmake/ExternalBuilds.cmake)
 
 # ---------------------------------------------------------------------------
@@ -120,6 +128,26 @@ add_executable(open-broadcast-encoder::exe ALIAS open-broadcast-encoder_exe)
 
 set_property(TARGET open-broadcast-encoder_exe PROPERTY OUTPUT_NAME open-broadcast-encoder)
 
+# The front end chooses its own sources and its own toolkit: ui_lib carries the
+# Fl_ console, the Qt lane carries source/ui-qt and Qt6::Widgets instead.
+set(OB_UI_LIBS ui_lib)
+if(OB_UI STREQUAL "qt")
+  find_package(Qt6 REQUIRED COMPONENTS Widgets)
+  set(OB_UI_LIBS Qt6::Widgets)
+  set(OB_UI_QT_DIR ${CMAKE_CURRENT_LIST_DIR}/source/ui-qt)
+  target_sources(open-broadcast-encoder_exe PRIVATE
+    ${OB_UI_QT_DIR}/qt_user_interface.cpp
+    ${OB_UI_QT_DIR}/qt_ui_factory.cpp)
+  target_compile_definitions(open-broadcast-encoder_exe PRIVATE OB_UI_QT)
+  qt_add_resources(open-broadcast-encoder_exe "uiqt_theme"
+    PREFIX "/"
+    BASE ${OB_UI_QT_DIR}
+    FILES ${OB_UI_QT_DIR}/theme.qss)
+else()
+  target_sources(open-broadcast-encoder_exe PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}/source/ui_factory.cpp)
+endif()
+
 # CachyOS compiles its crt files with znver4 ISA notes which propagate into
 # any linked binary and cause the glibc loader to reject the binary on older
 # CPUs — even when the code itself targets the x86-64 baseline. Strip the
@@ -148,7 +176,7 @@ target_link_libraries(open-broadcast-encoder_exe PRIVATE
   open-broadcast-encoder_lib
   stats_lib
   ndi_input_lib
-  ui_lib
+  ${OB_UI_LIBS}
   encode_lib
   transport_lib
   control_lib
@@ -186,6 +214,7 @@ ${GSTREAMER_INCLUDE_DIRS}
 ${NDI_INCLUDE_DIRS})
 
 target_include_directories(open-broadcast-encoder_exe PUBLIC
+${CMAKE_CURRENT_LIST_DIR}/source
 ${CMAKE_CURRENT_LIST_DIR}/source/lib
 ${CMAKE_CURRENT_LIST_DIR}/source/stats
 ${CMAKE_CURRENT_LIST_DIR}/source/encode
@@ -196,6 +225,23 @@ ${CMAKE_CURRENT_LIST_DIR}/source/control
 ${CMAKE_CURRENT_LIST_DIR}/source/backplane
 ${CMAKE_CURRENT_LIST_DIR}/source/bridge
 ${CMAKE_CURRENT_LIST_DIR}/external)
+
+
+# The Qt window with no display: built only for the Qt front end, and registered
+# as a CTest there. It is the sole runtime evidence this build can produce.
+if(OB_UI STREQUAL "qt")
+  add_executable(qt_ui_smoke
+    ${OB_UI_QT_DIR}/qt_ui_smoke.cpp
+    ${OB_UI_QT_DIR}/qt_user_interface.cpp)
+  target_compile_definitions(qt_ui_smoke PRIVATE OB_UI_QT)
+  target_compile_features(qt_ui_smoke PRIVATE cxx_std_20)
+  target_include_directories(qt_ui_smoke PRIVATE ${CMAKE_CURRENT_LIST_DIR}/source)
+  target_link_libraries(qt_ui_smoke PRIVATE Qt6::Widgets)
+  qt_add_resources(qt_ui_smoke "uiqt_theme"
+    PREFIX "/"
+    BASE ${OB_UI_QT_DIR}
+    FILES ${OB_UI_QT_DIR}/theme.qss)
+endif()
 
 
 

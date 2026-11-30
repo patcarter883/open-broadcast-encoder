@@ -14,6 +14,18 @@ add_library(
 )
 
 # ---------------------------------------------------------------------------
+# With OB_UI=qt nothing here is FLTK: the console is not part of that build, so
+# this library keeps only the contract header both front ends and main speak.
+# ---------------------------------------------------------------------------
+if(OB_UI STREQUAL "qt")
+  set_target_properties(ui_lib PROPERTIES LINKER_LANGUAGE CXX)
+  target_sources(ui_lib PUBLIC ui_interface.h)
+  target_compile_features(ui_lib PUBLIC cxx_std_20)
+  target_include_directories(ui_lib PUBLIC ${CMAKE_SOURCE_DIR}/source)
+  return()
+endif()
+
+# ---------------------------------------------------------------------------
 # The UI is generated from the design file.
 #
 # source/ui/ui.fld is the source of truth for the widget tree: every panel,

@@ -61,8 +61,8 @@
 #include "stats.h"
 #include "transport.h"
 #include "transport/librist_log_filter.h"
-#include "ui.h"
 #include "ui/end_session_flow.h"
+#include "ui_factory.h"
 #include "version.h"
 
 app_context ctx;
@@ -2836,8 +2836,9 @@ auto main(int argc, char** argv) -> int
   // Before the UI exists: its Start and Stop buttons call through this.
   g_session = std::make_unique<core::session>(ctx.lib, settings::save, &g_host);
 
-  user_interface ui([] { start_bond_calibration(); });
-  ctx.ui = &ui;
+  // The front end is a build choice: main only knows the interface it returns.
+  auto ui = make_ui([] { start_bond_calibration(); });
+  ctx.ui = ui.get();
   ctx.ui->init_ui();
   ctx.ui->set_ndi_available(ndi_available);
   if (!ndi_available) {

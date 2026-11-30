@@ -13,6 +13,8 @@ build-ninja/
 build_test/
 build-dev/
 build-external/
+build-fltk/
+build-qt/
 build-rel/
 
 # The UI is generated from source/ui/ui.fld by fluid at build time.
