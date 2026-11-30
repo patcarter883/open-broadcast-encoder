@@ -2,6 +2,11 @@
 
 Cross-compile open-broadcast-encoder for Windows x86_64 from Linux (Arch/CachyOS) using MinGW-w64.
 
+> **Which lane ships.** The released Windows zip is built natively on MSYS2 **UCRT64** by
+> `.github/workflows/release.yml` (MINGW64/MSVCRT is deprecated by MSYS2). This document describes the
+> separate *cross-compile from Linux* lane, which is unchanged by that move: the `mingw64` mirror URLs and
+> sysroot paths below are correct for the cross lane and should not be "updated" to ucrt64.
+
 ## Prerequisites
 
 ### System packages

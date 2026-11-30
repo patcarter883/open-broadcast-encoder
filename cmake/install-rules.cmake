@@ -30,9 +30,14 @@ if(PROJECT_IS_TOP_LEVEL)
     )
 
     # ---- Bundle MinGW runtime DLLs ----
+    # Under MSYS2 these also arrive through the GStreamer bin glob above (every ${_gst_prefix}/bin/*.dll
+    # is copied), but that makes the C++ runtime an accident of the GStreamer prefix. Name them, and
+    # search the environment the build actually runs in: MSYSTEM_PREFIX is /ucrt64 or /mingw64 under
+    # MSYS2, while a Linux cross build keeps them in the cross toolchain's sysroot.
     foreach(_mingw_dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll libssp-0.dll)
       find_file(_found_dll "${_mingw_dll}"
         PATHS /usr/x86_64-w64-mingw32/bin
+        $ENV{MSYSTEM_PREFIX}/bin
         PATH_SUFFIXES . 14 13 12
         NO_DEFAULT_PATH
       )

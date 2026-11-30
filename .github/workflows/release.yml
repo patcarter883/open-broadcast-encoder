@@ -281,11 +281,15 @@ jobs:
   #     plus the vcpkg toolchain; vcpkg-win64-static is a hidden triplet-only
   #     helper, not a selectable configure preset, and it changes neither point.
   #
-  # MSYS2's MINGW64 environment is the same toolchain family as the CI-proven
+  # MSYS2's UCRT64 environment is the same toolchain family as the CI-proven
   # cross build (the cross-win64 preset), so the .a names, the FLTK/rist
   # external projects and the packaging rules all apply unchanged. GStreamer is
-  # the MSYS2 mingw-w64 1.28 packages, which is also where the tree's documented
-  # Windows prerequisite comes from (CROSS_COMPILE_WINDOWS.md).
+  # the MSYS2 mingw-w64-ucrt 1.28 packages, which is also where the tree's
+  # documented Windows prerequisite comes from (CROSS_COMPILE_WINDOWS.md).
+  #
+  # UCRT64, not MINGW64: MSYS2 deprecates the MSVCRT-based environment, and the
+  # Qt lane probe proved both build identically. Everything prefix-dependent is
+  # read from ${MSYSTEM_PREFIX}, which the msys2 action sets to /ucrt64 here.
   #
   # Runtime dependency: GStreamer, and it is bundled — the zip carries the
   # GStreamer DLLs and plugins so the target machine needs none installed.
@@ -305,24 +309,24 @@ jobs:
 
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: false
           install: >-
             git
             unzip
             zip
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-meson
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-gstreamer
-            mingw-w64-x86_64-gst-plugins-base
-            mingw-w64-x86_64-gst-plugins-bad
-            mingw-w64-x86_64-gst-plugins-ugly
-            mingw-w64-x86_64-gst-libav
-            mingw-w64-x86_64-openssl
-            mingw-w64-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gstreamer
+            mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-bad
+            mingw-w64-ucrt-x86_64-gst-plugins-ugly
+            mingw-w64-ucrt-x86_64-gst-libav
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-nlohmann-json
 
       - name: Report the toolchain
         run: |
@@ -346,12 +350,12 @@ jobs:
         # No vcpkg: nlohmann-json and OpenSSL come from the MSYS2 mingw-w64
         # packages, so manifest mode is off and there is no toolchain file.
         # GSTREAMER_MINGW_PREFIX must be a Windows path — cmake is a native
-        # binary here and does not understand /mingw64 — and
+        # binary here and does not understand /ucrt64 — and
         # cmake/install-rules.cmake reads it to bundle the GStreamer DLLs and
         # plugins.
         run: |
           set -euxo pipefail
-          export GSTREAMER_MINGW_PREFIX="$(cygpath -m /mingw64)"
+          export GSTREAMER_MINGW_PREFIX="$(cygpath -m "${MSYSTEM_PREFIX}")"
           cmake -S . -B build-win -G Ninja \
             -D CMAKE_BUILD_TYPE=Release \
             -D CMAKE_C_COMPILER=gcc \
@@ -372,13 +376,14 @@ jobs:
         # install-rules.cmake already implements the Windows package: the exe in
         # bin/, the GStreamer DLLs and plugins under bin/ and
         # lib/gstreamer-1.0 (the location main() points GST_PLUGIN_PATH_1_0 at),
-        # and — because the same /mingw64/bin glob carries them — the mingw-w64
-        # runtime DLLs (libgcc_s_seh-1, libstdc++-6, libwinpthread-1).
+        # and the mingw-w64 runtime DLLs (libgcc_s_seh-1, libstdc++-6,
+        # libwinpthread-1) — those are named in install-rules.cmake rather than
+        # left to the GStreamer bin glob.
         # CPack's configured generator is NSIS; -G ZIP overrides it so the
         # artifact is a portable archive.
         run: |
           set -euxo pipefail
-          export GSTREAMER_MINGW_PREFIX="$(cygpath -m /mingw64)"
+          export GSTREAMER_MINGW_PREFIX="$(cygpath -m "${MSYSTEM_PREFIX}")"
           cd build-win
           cpack -G ZIP
           pkg="$(ls -1 ./*.zip | head -n1)"

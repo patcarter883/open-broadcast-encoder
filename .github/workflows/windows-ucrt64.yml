@@ -1,0 +1,128 @@
+name: Windows build (UCRT64)
+
+# Build-only twin of release.yml's `windows` job: same steps, nothing published.
+#
+# This is the gate for the MINGW64 -> UCRT64 move and the only way to exercise the Windows lane without
+# dispatching a full release (release.yml also builds the AppImage and publishes assets). Keep the two in
+# step: a change to one build is a change to both.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/windows-ucrt64]
+    paths:
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'source/**'
+      - 'external/**'
+      - '.github/workflows/windows-ucrt64.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-ucrt64:
+    name: Windows (UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            git
+            unzip
+            zip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gstreamer
+            mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-bad
+            mingw-w64-ucrt-x86_64-gst-plugins-ugly
+            mingw-w64-ucrt-x86_64-gst-libav
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-nlohmann-json
+
+      - name: Report the runtime and the toolchain
+        run: |
+          echo "MSYSTEM=${MSYSTEM}  MSYSTEM_PREFIX=${MSYSTEM_PREFIX}"
+          pkg-config --modversion gstreamer-1.0
+          cmake --version | head -1
+          g++ --version | head -1
+
+      - name: Verify GStreamer meets the 1.28 CMake floor
+        run: |
+          set -euxo pipefail
+          ver="$(pkg-config --modversion gstreamer-1.0)"
+          awk -v v="${ver}" 'BEGIN {
+            split(v, a, ".")
+            if (a[1] + 0 < 1 || (a[1] + 0 == 1 && a[2] + 0 < 28)) {
+              printf "GStreamer %s is below the 1.28 floor in CMakeLists.txt\n", v
+              exit 1
+            }
+          }'
+
+      - name: Configure (UCRT64, Release)
+        # No vcpkg: nlohmann-json and OpenSSL come from the MSYS2 packages, so manifest mode is off and
+        # there is no toolchain file. GSTREAMER_MINGW_PREFIX must be a WINDOWS path (cmake is a native
+        # binary here and does not understand /ucrt64), and cmake/install-rules.cmake reads it to bundle
+        # the GStreamer DLLs and plugins.
+        run: |
+          set -euxo pipefail
+          export GSTREAMER_MINGW_PREFIX="$(cygpath -m "${MSYSTEM_PREFIX}")"
+          cmake -S . -B build-win -G Ninja \
+            -D CMAKE_BUILD_TYPE=Release \
+            -D CMAKE_C_COMPILER=gcc \
+            -D CMAKE_CXX_COMPILER=g++ \
+            -D VCPKG_MANIFEST_MODE=OFF
+
+      - name: Build
+        # --parallel instead of -j "$(nproc)": under the MSYS2 shell a missing nproc aborts the step before
+        # cmake runs, which reads as a build failure with no compiler output.
+        run: |
+          set -x
+          test -f build-win/build.ninja
+          cmake --build build-win --parallel 4
+
+      - name: Package the zip
+        run: |
+          set -euxo pipefail
+          export GSTREAMER_MINGW_PREFIX="$(cygpath -m "${MSYSTEM_PREFIX}")"
+          cd build-win
+          cpack -G ZIP
+          pkg="$(ls -1 ./*.zip | head -n1)"
+          mv "${pkg}" ../open-broadcast-encoder-ucrt64.zip
+          cd ..
+
+      - name: Assert the payload
+        run: |
+          set -euxo pipefail
+          echo "zip: $(stat -c%s open-broadcast-encoder-ucrt64.zip) bytes"
+          unzip -l open-broadcast-encoder-ucrt64.zip | tail -1
+          unzip -l open-broadcast-encoder-ucrt64.zip | grep -q 'open-broadcast-encoder\.exe'
+          # The C++ runtime must be IN the package, not assumed on the target.
+          for dll in libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll; do
+            unzip -l open-broadcast-encoder-ucrt64.zip | grep -qi "${dll}" || {
+              echo "MISSING runtime DLL: ${dll}"; exit 1; }
+          done
+          # GStreamer must be bundled: the plugin directory main() points GST_PLUGIN_PATH_1_0 at.
+          unzip -l open-broadcast-encoder-ucrt64.zip | grep -q 'lib/gstreamer-1.0/' || {
+            echo "MISSING GStreamer plugin directory"; exit 1; }
+          echo "payload assertions OK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-broadcast-encoder-ucrt64
+          path: open-broadcast-encoder-ucrt64.zip
+          retention-days: 14
