@@ -103,6 +103,40 @@ TEST_CASE("a measure list naming no configured uplink is refused",
   CHECK(configured[1].fixed_weight == 7);
 }
 
+// Results that came back in a different order than the uplink list still land
+// on the leg they name: the pairing is the name, not the position.
+TEST_CASE("a measure list in another order still lands on the leg it names",
+          "[leg_calibration][apply]")
+{
+  auto configured = uplinks({"enp1s0", "enp2s0"});
+  configured[0].fixed_weight = 42;
+  configured[1].fixed_weight = 7;
+
+  const std::vector<leg_calibration::leg_measure> legs {
+      leg("enp2s0", true, 2000.0), leg("enp1s0", true, 20000.0)};
+
+  REQUIRE(leg_calibration::apply(configured, legs));
+  CHECK(configured[0].name == "enp1s0");
+  CHECK(configured[0].fixed_weight == 100);
+  CHECK(configured[1].name == "enp2s0");
+  CHECK(configured[1].fixed_weight == 10);
+}
+
+TEST_CASE("a measure list naming one uplink twice is refused",
+          "[leg_calibration][apply]")
+{
+  auto configured = uplinks({"enp1s0", "enp2s0"});
+  configured[0].fixed_weight = 42;
+  configured[1].fixed_weight = 7;
+
+  const std::vector<leg_calibration::leg_measure> legs {
+      leg("enp1s0", true, 20000.0), leg("enp1s0", true, 20000.0)};
+
+  CHECK_FALSE(leg_calibration::apply(configured, legs));
+  CHECK(configured[0].fixed_weight == 42);
+  CHECK(configured[1].fixed_weight == 7);
+}
+
 TEST_CASE("a measure list of the wrong length is refused",
           "[leg_calibration][apply]")
 {

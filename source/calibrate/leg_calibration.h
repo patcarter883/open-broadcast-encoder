@@ -60,18 +60,32 @@ inline auto apply(std::vector<uplink::config>& uplinks,
   if (legs.empty() || legs.size() != uplinks.size()) {
     return false;
   }
-  for (std::size_t i = 0; i < legs.size(); ++i) {
-    if (legs[i].name != uplinks[i].name) {
-      return false;
-    }
-  }
 
   const auto weights = weights_from(legs);
   if (weights.size() != legs.size()) {
     return false;
   }
+
+  // Each measure lands on the uplink it names, so a run that finished out of
+  // order is not a refusal; a name with no uplink, or named twice, is.
+  std::vector<bool> taken(uplinks.size(), false);
+  std::vector<std::size_t> target(legs.size(), 0);
+  for (std::size_t i = 0; i < legs.size(); ++i) {
+    bool found = false;
+    for (std::size_t u = 0; u < uplinks.size(); ++u) {
+      if (!taken[u] && uplinks[u].name == legs[i].name) {
+        target[i] = u;
+        taken[u] = true;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      return false;
+    }
+  }
   for (std::size_t i = 0; i < weights.size(); ++i) {
-    uplinks[i].fixed_weight = static_cast<int>(weights[i]);
+    uplinks[target[i]].fixed_weight = static_cast<int>(weights[i]);
   }
   return true;
 }
