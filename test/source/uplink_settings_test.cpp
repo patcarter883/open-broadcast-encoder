@@ -72,8 +72,8 @@ TEST_CASE("the uplink list survives a round-trip", "[settings][bond]")
 
   library saved;
   saved.output_cfg.uplinks = {
-      uplink::config {"wwan0", true, 100},
-      uplink::config {"wwan1", false, 25},
+      uplink::config {"wwan0", 100},
+      uplink::config {"wwan1", 25},
   };
   REQUIRE(settings::save(saved));
 
@@ -85,9 +85,8 @@ TEST_CASE("the uplink list survives a round-trip", "[settings][bond]")
   REQUIRE(settings::load(loaded));
   REQUIRE(loaded.output_cfg.uplinks.size() == 2);
   CHECK(loaded.output_cfg.uplinks[0].name == "wwan0");
-  CHECK(loaded.output_cfg.uplinks[0].weight_is_auto);
+  CHECK(loaded.output_cfg.uplinks[0].fixed_weight == 100);
   CHECK(loaded.output_cfg.uplinks[1].name == "wwan1");
-  CHECK_FALSE(loaded.output_cfg.uplinks[1].weight_is_auto);
   CHECK(loaded.output_cfg.uplinks[1].fixed_weight == 25);
 }
 
@@ -106,7 +105,7 @@ TEST_CASE("no uplinks is written as an empty array, and loads back as none",
   CHECK(text.find("\"uplinks\":[]") != std::string::npos);
 
   library loaded;
-  loaded.output_cfg.uplinks.push_back(uplink::config {"stale", true, 10});
+  loaded.output_cfg.uplinks.push_back(uplink::config {"stale", 10});
   REQUIRE(settings::load(loaded));
   CHECK(loaded.output_cfg.uplinks.empty());
 }
@@ -120,8 +119,8 @@ TEST_CASE("an uplink entry that names no adapter is dropped on load",
   // A nameless uplink resolves to no miface and would refuse every Start, so it
   // never survives a load.
   saved.output_cfg.uplinks = {
-      uplink::config {"", true, 100},
-      uplink::config {"wwan0", true, 100},
+      uplink::config {"", 100},
+      uplink::config {"wwan0", 100},
   };
   REQUIRE(settings::save(saved));
 

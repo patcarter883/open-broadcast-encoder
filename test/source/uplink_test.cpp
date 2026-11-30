@@ -71,8 +71,8 @@ TEST_CASE("each uplink's URL pins its device and states its weight", "[uplink]")
 {
   const output_config oc = bare_output();
   std::vector<uplink::config> configured {
-      {"wwan0", false, 90},
-      {"wwan1", false, 10},
+      {"wwan0", 90},
+      {"wwan1", 10},
   };
   std::string error;
   const auto legs = uplink::resolve(
@@ -103,41 +103,19 @@ TEST_CASE("each uplink's URL pins its device and states its weight", "[uplink]")
         == 0);
 }
 
-TEST_CASE("an auto leg starts from the equal share and keeps the flag",
-          "[uplink]")
-{
-  std::vector<uplink::config> configured {
-      {"wwan0", true, 7},
-      {"wwan1", true, 7},
-  };
-  std::string error;
-  const auto legs = uplink::resolve(
-      configured, fake_adapters(), net::bind_style::device_name, error);
-  REQUIRE(error.empty());
-  for (const uplink::leg& leg : legs) {
-    CHECK(leg.auto_weight);
-    // The fixed weight is ignored while auto: the URL states the equal share
-    // the controller measures from, and that number is logged at Start.
-    REQUIRE(leg.weight.has_value());
-    CHECK(*leg.weight == uplink::k_start_weight);
-  }
-}
-
 TEST_CASE("an uplink that resolves to nothing refuses the whole list",
           "[uplink]")
 {
   std::string error;
-  const auto legs = uplink::resolve({{"wwan9", false, 50}},
-                                    fake_adapters(),
-                                    net::bind_style::device_name,
-                                    error);
+  const auto legs = uplink::resolve(
+      {{"wwan9", 50}}, fake_adapters(), net::bind_style::device_name, error);
   CHECK(legs.empty());
   CHECK(error.find("wwan9") != std::string::npos);
 
   // An IPv4 literal is accepted as written: it binds the source address, and
   // it is the only form that works when the address is not a local adapter.
   std::string literal_error;
-  const auto literal = uplink::resolve({{"192.0.2.9", false, 50}},
+  const auto literal = uplink::resolve({{"192.0.2.9", 50}},
                                        fake_adapters(),
                                        net::bind_style::device_name,
                                        literal_error);
@@ -150,10 +128,8 @@ TEST_CASE("a fixed weight below 1 is raised to 1, never left at duplicate",
           "[uplink]")
 {
   std::string error;
-  const auto legs = uplink::resolve({{"wwan0", false, 0}},
-                                    fake_adapters(),
-                                    net::bind_style::device_name,
-                                    error);
+  const auto legs = uplink::resolve(
+      {{"wwan0", 0}}, fake_adapters(), net::bind_style::device_name, error);
   REQUIRE(error.empty());
   REQUIRE(legs.size() == 1);
   REQUIRE(legs.front().weight.has_value());
@@ -192,38 +168,6 @@ TEST_CASE("adapter names resolve to a device name or to a source address",
   CHECK(net::is_ipv4_literal("10.8.0.2"));
   CHECK_FALSE(net::is_ipv4_literal("wwan0"));
   CHECK_FALSE(net::is_ipv4_literal("10.8.0.2/24"));
-}
-
-TEST_CASE("a leg's capacity estimate is its carried rate over its share",
-          "[bond_weight]")
-{
-  bond_weight::leg_sample sample;
-  sample.bandwidth_bps = 1000000;  // 1 Mbit/s carried
-  sample.rtt_ms = 40;
-  sample.sent = 3000;
-
-  CHECK(bond_weight::estimate_capacity_kbps(sample, 0.5)
-        == Catch::Approx(2000.0));
-
-  bond_weight::leg_sample lossy = sample;
-  lossy.retransmitted = 1000;
-  CHECK(bond_weight::estimate_capacity_kbps(lossy, 0.5)
-        == Catch::Approx(1500.0));
-
-  bond_weight::leg_sample high_rtt = sample;
-  high_rtt.rtt_ms = 400;
-  CHECK(bond_weight::estimate_capacity_kbps(high_rtt, 0.5)
-        == Catch::Approx(500.0));
-
-  bond_weight::leg_sample idle;
-  idle.rtt_ms = 40;
-  CHECK(bond_weight::estimate_capacity_kbps(idle, 0.5) == Catch::Approx(0.0));
-
-  // A starving leg is not read as a slow one.
-  bond_weight::leg_sample starving = sample;
-  starving.bandwidth_bps = 500000;
-  CHECK(bond_weight::estimate_capacity_kbps(starving, 0.1)
-        == Catch::Approx(5000.0));
 }
 
 TEST_CASE("weights are a share of the best leg, not an absolute scale",

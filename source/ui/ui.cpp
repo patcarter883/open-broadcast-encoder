@@ -93,13 +93,8 @@ public:
       choice_->value(0);
     }
 
-    auto_ = new Fl_Check_Button(120, 53, 130, 25, "Auto weight");
-    auto_->value(1);
-    auto_->callback(toggle_cb, this);
-
     weight_ = new Fl_Input(270, 53, 70, 25);
     weight_->value("100");
-    weight_->deactivate();
 
     auto* add = new Fl_Button(360, 53, 90, 25, "Add");
     add->callback(add_cb, this);
@@ -132,7 +127,6 @@ private:
   // is what an uplink must remember.
   std::vector<std::string> names_;
   Fl_Choice* choice_ = nullptr;
-  Fl_Check_Button* auto_ = nullptr;
   Fl_Input* weight_ = nullptr;
   Fl_Hold_Browser* browser_ = nullptr;
 
@@ -140,12 +134,8 @@ private:
   {
     browser_->clear();
     for (const uplink::config& u : uplinks_) {
-      browser_->add(std::format("{}   {}",
-                                u.name,
-                                u.weight_is_auto
-                                    ? std::string("auto")
-                                    : std::format("weight {}", u.fixed_weight))
-                        .c_str());
+      browser_->add(
+          std::format("{}   weight {}", u.name, u.fixed_weight).c_str());
     }
   }
 
@@ -165,7 +155,6 @@ private:
     }
     uplink::config u;
     u.name = name;
-    u.weight_is_auto = auto_->value() != 0;
     const int fixed = std::atoi(weight_->value());
     u.fixed_weight = fixed < 1 ? 1 : fixed;
     uplinks_.push_back(u);
@@ -189,15 +178,6 @@ private:
   static void remove_cb(Fl_Widget*, void* self)
   {
     static_cast<uplink_dialog*>(self)->remove();
-  }
-  static void toggle_cb(Fl_Widget*, void* self)
-  {
-    auto* dialog = static_cast<uplink_dialog*>(self);
-    if (dialog->auto_->value() != 0) {
-      dialog->weight_->deactivate();
-    } else {
-      dialog->weight_->activate();
-    }
   }
   static void done_cb(Fl_Widget*, void* self)
   {

@@ -27,15 +27,10 @@ namespace uplink
 struct config
 {
   std::string name;
-  // True: the weight follows this leg's measured upload, applied live. False:
-  // `fixed_weight` is stated in the URL and never changed.
-  bool weight_is_auto = true;
+  // Stated in the URL and never changed: this link's tested capacity as a ratio
+  // against the others.
   int fixed_weight = 100;
 };
-
-// The weight every auto leg starts at. librist balances from the first packet,
-// and the controller needs the leg to carry a share before it can measure one.
-inline constexpr std::uint32_t k_start_weight = 50;
 
 // One leg as the sender builds it.
 struct leg
@@ -49,9 +44,6 @@ struct leg
   // Weight stated in the URL and handed to the peer. Unset for the single
   // implicit leg, whose URL stays byte for byte what it was before bonding.
   std::optional<std::uint32_t> weight;
-  // True when `weight` is only the starting share and the controller moves it
-  // from this leg's measured upload. False keeps the stated weight for good.
-  bool auto_weight = false;
 };
 
 // The legs an output configuration sends over, in list order. An empty uplink

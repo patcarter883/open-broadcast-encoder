@@ -35,15 +35,8 @@ auto resolve(const std::vector<config>& uplinks,
           uplink_config.name);
       return {};
     }
-    // A fixed weight is what the URL states; an auto leg starts from the equal
-    // share the controller then moves. Both are numbers in the URL, so librist
-    // balances from the first packet and nothing is left implicit.
-    const auto weight = uplink_config.weight_is_auto
-        ? k_start_weight
-        : static_cast<std::uint32_t>(
-            uplink_config.fixed_weight < 1 ? 1 : uplink_config.fixed_weight);
-    one.weight = weight;
-    one.auto_weight = uplink_config.weight_is_auto;
+    one.weight = static_cast<std::uint32_t>(
+        uplink_config.fixed_weight < 1 ? 1 : uplink_config.fixed_weight);
     legs.push_back(std::move(one));
   }
   return legs;

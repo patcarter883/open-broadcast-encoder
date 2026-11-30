@@ -99,28 +99,10 @@ private:
   {
     std::string label;
     std::string miface;
-    bool auto_weight = false;
     std::uint32_t peer_id = 0;
-    // The weight the sender gives this leg now, and the share of the rotation
-    // it therefore holds.
     std::uint32_t weight = 0;
-    // An estimate waiting to be applied, and the numbers behind it. Zero means
-    // nothing is waiting.
-    std::uint32_t pending_weight = 0;
-    std::string pending_note;
-    // The last capacity estimate for this leg; 0 until it has reported once.
-    double available_kbps = 0.0;
   };
   std::vector<leg_state> legs;
-  // Guards legs: the stats callback runs on the librist sender thread and the
-  // send thread applies what it computed.
-  std::mutex legs_mtx;
-  // Turns one stats sample into a weight for the leg it belongs to. Runs on the
-  // librist sender thread, which holds librist's peer list lock, so it may not
-  // call back into librist.
-  void estimate_weights(const rist_stats& stats);
-  // Applies any pending estimate. Runs on the send thread.
-  void apply_pending_weights();
   void oob_cb_func(
       const uint8_t* buf,
       size_t size,

@@ -204,7 +204,6 @@ json uplinks_json(const std::vector<uplink::config>& uplinks)
   for (const uplink::config& u : uplinks) {
     array.push_back(json {
         {"name", u.name},
-        {"weight_is_auto", u.weight_is_auto},
         {"fixed_weight", u.fixed_weight},
     });
   }
@@ -226,7 +225,6 @@ std::vector<uplink::config> uplinks_from_json(const json& array)
     if (u.name.empty()) {
       continue;
     }
-    get_to(entry, "weight_is_auto", u.weight_is_auto);
     get_to(entry, "fixed_weight", u.fixed_weight);
     if (u.fixed_weight < 1) {
       u.fixed_weight = 1;

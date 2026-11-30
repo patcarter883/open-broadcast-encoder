@@ -106,11 +106,10 @@ TEST_CASE("two uplinks really bind two different interfaces", "[bond][live]")
   oc.bandwidth = 20000;
 
   std::string error;
-  const auto legs =
-      uplink::resolve({{loopback.name, false, 90}, {other.name, false, 10}},
-                      net::list(),
-                      net::host_bind_style,
-                      error);
+  const auto legs = uplink::resolve({{loopback.name, 90}, {other.name, 10}},
+                                    net::list(),
+                                    net::host_bind_style,
+                                    error);
   REQUIRE(error.empty());
   REQUIRE(legs.size() == 2);
   // The device bind is what forces egress here; the IP form is the Windows
@@ -179,8 +178,8 @@ TEST_CASE("the transport sends one peer per uplink and states each leg",
   oc.port = 45601;
   oc.bandwidth = 20000;
   oc.uplinks = {
-      uplink::config {loopback.name, true, 100},
-      uplink::config {other.name, true, 100},
+      uplink::config {loopback.name, 100},
+      uplink::config {other.name, 100},
   };
 
   clear_log();
@@ -189,12 +188,12 @@ TEST_CASE("the transport sends one peer per uplink and states each leg",
     sender.set_log_callback(&capture_log);
     REQUIRE(sender.setup_rist_sender(oc));
 
-    // What this side asked for, per leg: the auto legs state the equal share
-    // the controller starts from, and the device is named for the bind.
+    // What this side asked for, per leg: the configured weight and the device
+    // the bind names.
     CHECK(logged("[bond] leg 1/2 " + loopback.name + ": miface=" + loopback.name
-                 + " weight=" + std::to_string(uplink::k_start_weight)));
+                 + " weight=100"));
     CHECK(logged("[bond] leg 2/2 " + other.name + ": miface=" + other.name
-                 + " weight=" + std::to_string(uplink::k_start_weight)));
+                 + " weight=100"));
     // What librist did with it.
     CHECK(logged("Binding socket to " + loopback.name));
     CHECK(logged("Binding socket to " + other.name));

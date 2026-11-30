@@ -100,7 +100,7 @@ TEST_CASE("a leg going down does not end the stream", "[bond][live][manual]")
   oc.port = static_cast<std::uint16_t>(std::atoi(target.c_str() + split + 1));
   oc.bandwidth = 20000;
   for (const std::string& name : legs) {
-    oc.uplinks.push_back(uplink::config {name, true, 100});
+    oc.uplinks.push_back(uplink::config {name, 100});
   }
 
   transport sender;

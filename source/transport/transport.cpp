@@ -66,9 +66,6 @@ void transport::stats_cb_func(const rist_stats& stats)
     peer_latest.quality = sample.quality;
     peer_latest_valid = true;
   }
-  // The bond is steered from the same samples the panes render, before the
-  // owner's callback sees them.
-  estimate_weights(stats);
   auto cb = this->statistics_callback.load(std::memory_order_acquire);
   if (cb != nullptr) {
     cb(stats);
@@ -232,19 +229,15 @@ auto transport::setup_rist_sender(output_config& output_c) -> bool
   // The peer ids librist assigned, in uplink order: a stats sample carries the
   // peer id and the session's cname, and every leg of a bond shares that cname,
   // so the id is the only thing that attributes a sample to its leg.
-  {
-    std::lock_guard<std::mutex> guard(legs_mtx);
-    legs.clear();
-    legs.reserve(resolved.size());
-    for (std::size_t i = 0; i < resolved.size(); ++i) {
-      leg_state state;
-      state.label = resolved[i].label;
-      state.miface = resolved[i].miface;
-      state.auto_weight = resolved[i].auto_weight;
-      state.weight = resolved[i].weight.value_or(0);
-      state.peer_id = this->rist_sender->getPeerId(i);
-      legs.push_back(std::move(state));
-    }
+  legs.clear();
+  legs.reserve(resolved.size());
+  for (std::size_t i = 0; i < resolved.size(); ++i) {
+    leg_state state;
+    state.label = resolved[i].label;
+    state.miface = resolved[i].miface;
+    state.weight = resolved[i].weight.value_or(0);
+    state.peer_id = this->rist_sender->getPeerId(i);
+    legs.push_back(std::move(state));
   }
   return true;
 }
@@ -260,123 +253,9 @@ void transport::log_line(enum rist_log_level level, const std::string& text)
   }
 }
 
-void transport::estimate_weights(const rist_stats& stats)
-{
-  if (stats.stats_type != RIST_STATS_SENDER_PEER) {
-    return;
-  }
-  const rist_stats_sender_peer& sample = stats.stats.sender_peer;
-  std::lock_guard<std::mutex> guard(legs_mtx);
-  // One leg has nothing to balance: its share is the whole rotation whatever
-  // the number says, and changing the weight would only churn the URL state.
-  if (legs.size() < 2) {
-    return;
-  }
-  std::uint64_t total_weight = 0;
-  for (const leg_state& leg : legs) {
-    total_weight += leg.weight;
-  }
-  if (total_weight == 0) {
-    return;
-  }
-
-  leg_state* reporting = nullptr;
-  for (leg_state& leg : legs) {
-    if (leg.peer_id == sample.peer_id && leg.auto_weight) {
-      reporting = &leg;
-      break;
-    }
-  }
-  if (reporting == nullptr) {
-    return;
-  }
-
-  reporting->available_kbps = bond_weight::estimate_capacity_kbps(
-      bond_weight::leg_sample {
-          sample.bandwidth, sample.rtt, sample.sent, sample.retransmitted},
-      static_cast<double>(reporting->weight)
-          / static_cast<double>(total_weight));
-
-  const double attempts =
-      static_cast<double>(sample.sent + sample.retransmitted);
-  reporting->pending_note = std::format(
-      "est {:.0f} kbps (rtt {} ms, retx {:.2f}%)",
-      reporting->available_kbps,
-      sample.rtt,
-      attempts == 0.0
-          ? 0.0
-          : 100.0 * static_cast<double>(sample.retransmitted) / attempts);
-
-  // A weight is a share, so it is assigned against the other legs. A leg that
-  // has not reported yet keeps its weight: it needs rotation to be measured.
-  std::vector<leg_state*> measured;
-  std::vector<double> capacities;
-  for (leg_state& leg : legs) {
-    if (leg.auto_weight && leg.available_kbps > 0.0) {
-      measured.push_back(&leg);
-      capacities.push_back(leg.available_kbps);
-    }
-  }
-  const auto weights = bond_weight::assign_weights(capacities);
-  for (std::size_t i = 0; i < measured.size(); ++i) {
-    if (weights[i] != measured[i]->weight) {
-      measured[i]->pending_weight = weights[i];
-    }
-  }
-}
-
-void transport::apply_pending_weights()
-{
-  // librist emits a sender's stats with its peer list lock held, so a weight
-  // applied from inside the stats callback deadlocks on that lock. The estimate
-  // is computed there and applied here, on the send thread.
-  for (;;) {
-    std::uint32_t peer_id = 0;
-    std::uint32_t weight = 0;
-    std::string label;
-    std::string note;
-    {
-      std::lock_guard<std::mutex> guard(legs_mtx);
-      leg_state* ready = nullptr;
-      for (leg_state& leg : legs) {
-        if (leg.pending_weight != 0) {
-          ready = &leg;
-          break;
-        }
-      }
-      if (ready == nullptr) {
-        return;
-      }
-      peer_id = ready->peer_id;
-      weight = ready->pending_weight;
-      label = ready->label;
-      note = ready->pending_note;
-      ready->pending_weight = 0;
-    }
-    if (!this->rist_sender->setPeerWeight(peer_id, weight)) {
-      log_line(RIST_LOG_ERROR,
-               std::format(
-                   "[bond] {}: weight {} refused by librist\n", label, weight));
-      continue;
-    }
-    {
-      std::lock_guard<std::mutex> guard(legs_mtx);
-      for (leg_state& leg : legs) {
-        if (leg.peer_id == peer_id) {
-          leg.weight = weight;
-          break;
-        }
-      }
-    }
-    log_line(RIST_LOG_INFO,
-             std::format("[bond] {}: {} -> weight {}\n", label, note, weight));
-  }
-}
-
 auto transport::send_buffer(const std::vector<uint8_t>& data,
                             u_int16_t virt_dst_port) -> bool
 {
-  apply_pending_weights();
   // RIST carries ~1.3 kB per packet. Handing libRIST a whole muxer buffer (the
   // appsrc delivers up to 16 kB) made it emit 14-16 kB datagrams: a peer that
   // sizes its receive buffer for standard framing drops them, so the flow
