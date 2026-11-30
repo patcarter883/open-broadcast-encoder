@@ -63,6 +63,7 @@ target_sources(session_lib ${warning_guard}
   PUBLIC
     session.h
     session_host.h
+    session_probe.h
     session.cpp
 )
 target_include_directories(session_lib PUBLIC

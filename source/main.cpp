@@ -47,6 +47,8 @@
 #include "calibrate/probe_policy.h"
 #include "calibrate/rist_probe.h"
 #include "control/control.h"
+#include "core/session.h"
+#include "core/session_probe.h"
 #include "encode.h"
 #include "encode/appsrc_policy.h"
 #include "lib.h"
@@ -668,6 +670,12 @@ static void publish_encode_state(encode_state state)
 // able to report a sender that will not leave its loop rather than hang on it.
 static std::atomic_bool g_encode_worker_done {false};
 
+// Set when a Start fails before an encoder exists, so state() has a phase to
+// read.
+static std::atomic_bool g_encode_failed {false};
+// Read by state(): a stop in flight is not a stream, however is_running lags.
+static std::atomic_bool g_stop_in_flight {false};
+
 static void run_loop()
 {
   ctx.lib.is_running = true;
@@ -688,6 +696,7 @@ static void run_loop()
     // request this build cannot honour) in the pane the operator is looking at;
     // this branch only puts the lifecycle back to failed.
     ctx.lib.is_running = false;
+    g_encode_failed.store(true, std::memory_order_release);
     publish_encode_state(encode_state::failed);
     return;
   }
@@ -1783,12 +1792,14 @@ static auto stop_encode_and_join() -> end_session_flow::stop_outcome
   return end_session_flow::stop_outcome::stopped;
 }
 
-static void stop()
+static auto stop() -> bool
 {
   ctx.lib.is_running = false;
   // A ramp still in flight cannot outlive the stream it gave way to.
   stop_upload_probe();
+  bool timed_out = false;
   if (stop_encode_and_join() == end_session_flow::stop_outcome::timed_out) {
+    timed_out = true;
     // Stop Encode is the operator's own teardown, so it says what did not
     // happen rather than pretending the feed is down.
     encode_log(std::format(
@@ -1817,6 +1828,80 @@ static void stop()
     // E4: the node is on the slate now, so the poll has to be running to notice
     // a node that restarts while nobody is sending.
     ensure_hosted_watchdog();
+  }
+  return !timed_out;
+}
+
+// The lifecycle core::session drives: run() and stop() above stay the one
+// implementation of starting and stopping the sender.
+class app_session_host final : public core::session_host
+{
+public:
+  auto start() -> bool override
+  {
+    g_encode_failed.store(false, std::memory_order_release);
+    ::run();
+    return true;
+  }
+
+  auto stop() -> bool override
+  {
+    g_stop_in_flight.store(true, std::memory_order_release);
+    const bool stopped = ::stop();
+    g_stop_in_flight.store(false, std::memory_order_release);
+    return stopped;
+  }
+
+  [[nodiscard]] auto state() const -> core::session_state override
+  {
+    core::session_probe probe;
+    probe.running = ctx.lib.is_running.load(std::memory_order_acquire);
+    probe.stopping = g_stop_in_flight.load(std::memory_order_acquire);
+    if (g_encode_failed.load(std::memory_order_acquire)) {
+      probe.encode = core::encode_phase::failed;
+    } else if (const auto encoder = ctx.lib.encoder_ptr.load()) {
+      switch (encoder->state.load(std::memory_order_relaxed)) {
+        case encode_state::starting:
+          probe.encode = core::encode_phase::starting;
+          break;
+        case encode_state::streaming:
+          probe.encode = core::encode_phase::streaming;
+          break;
+        case encode_state::failed:
+          probe.encode = core::encode_phase::failed;
+          break;
+        case encode_state::idle:
+          break;
+      }
+    }
+    return core::session_state_from(probe);
+  }
+
+  void set_bitrate(int kbps) override
+  {
+    if (const auto encoder = ctx.lib.encoder_ptr.load()) {
+      encoder->set_encode_bitrate(kbps);
+    }
+  }
+};
+
+static app_session_host g_host;
+
+// Built in main() before the UI: Start and Stop reach the lifecycle through
+// here.
+static std::unique_ptr<core::session> g_session;
+
+static void start_session()
+{
+  if (g_session != nullptr) {
+    g_session->start();
+  }
+}
+
+static void stop_session()
+{
+  if (g_session != nullptr) {
+    g_session->stop();
   }
 }
 
@@ -2623,6 +2708,9 @@ auto main(int argc, char** argv) -> int
   // options group says what is missing and where to get it.
   const bool ndi_available = ndi_runtime_available();
 
+  // Before the UI exists: its Start and Stop buttons call through this.
+  g_session = std::make_unique<core::session>(ctx.lib, settings::save, &g_host);
+
   user_interface ui;
   ctx.ui = &ui;
   ctx.ui->init_ui();
@@ -2643,8 +2731,8 @@ auto main(int argc, char** argv) -> int
       &ctx.lib.encoder_name,
       &(ctx.lib.bridge_ctl),
       &(ctx.lib.hosted),
-      &run,
-      &stop,
+      &start_session,
+      &stop_session,
       &refresh_ndi_devices,
       // The address field only updates output_cfg here: the RIST sender is
       // (re)built at Start on the run_loop thread, never from the UI thread.
