@@ -422,7 +422,9 @@ void bond_measure_apply(void* p)
   }
   const bool applied =
       leg_calibration::apply(ctx.lib.output_cfg.uplinks, post->legs);
-  save_settings_to_disk();
+  if (applied) {
+    save_settings_to_disk();
+  }
   for (const leg_calibration::leg_measure& leg : post->legs) {
     if (!leg.measured) {
       transport_log("[bond] " + leg.name + " not measured.\n");
