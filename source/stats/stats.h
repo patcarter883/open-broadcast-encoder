@@ -10,8 +10,7 @@
 #include "RISTNet.h"
 #include "lib/lib.h"
 #include "stats/bitrate_scale.h"
-
-class user_interface;
+#include "ui/ui_interface.h"
 
 class stats
 {
@@ -24,7 +23,7 @@ public:
   static bool got_rist_statistics(const rist_stats& statistics,
                                   cumulative_stats* stats,
                                   const encode_config& encode_config,
-                                  user_interface& ui,
+                                  ui_interface& ui,
                                   int* new_bitrate_out);
   // True when the adjust step was taken. The value may be unchanged afterwards
   // (damping by 2 or a clamp can cancel it); callers that need "did a window

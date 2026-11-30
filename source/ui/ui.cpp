@@ -318,6 +318,31 @@ void user_interface::set_link_peers(const std::vector<std::string>& rows)
   flx_peers->layout();
 }
 
+void user_interface::set_link_stats(const link_stats_view& view)
+{
+  bandwidth_output->value(std::to_string(view.bandwidth_kbps).c_str());
+  link_quality_output->value(std::to_string(view.quality_pct).c_str());
+  total_packets_output->value(std::to_string(view.total_packets).c_str());
+  retransmitted_packets_output->value(
+      std::to_string(view.retransmitted).c_str());
+  rtt_output->value(std::to_string(view.rtt_ms).c_str());
+  encode_bitrate_output->value(std::to_string(view.encode_kbps).c_str());
+  cumulative_bandwidth_output->value(
+      std::to_string(view.bandwidth_avg_kbps).c_str());
+  cumulative_encode_bitrate_output->value(
+      std::to_string(view.encode_avg_kbps).c_str());
+  cumulative_retransmitted_packets_output->value(
+      std::to_string(view.retransmitted_sum).c_str());
+  cumulative_total_packets_output->value(
+      std::to_string(view.total_packets_sum).c_str());
+}
+
+void user_interface::set_wan_telemetry(int quality, int rtt_ms)
+{
+  wan_quality_output->value(std::to_string(quality).c_str());
+  wan_rtt_output->value(std::to_string(rtt_ms).c_str());
+}
+
 void user_interface::show(int argc, char** argv)
 {
   main_window->show(argc, argv);

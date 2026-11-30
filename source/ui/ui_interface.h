@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -11,6 +12,21 @@
 
 // ui_widgets.h (generated) owns this alias; the contract must not include it.
 using FuncPtr = void (*)();
+
+// One RIST sample, already reduced to what the link panes display.
+struct link_stats_view
+{
+  int bandwidth_kbps = 0;
+  int quality_pct = 0;
+  std::uint64_t total_packets = 0;
+  std::uint64_t retransmitted = 0;
+  int rtt_ms = 0;
+  int encode_kbps = 0;
+  int bandwidth_avg_kbps = 0;
+  int encode_avg_kbps = 0;
+  std::uint64_t retransmitted_sum = 0;
+  std::uint64_t total_packets_sum = 0;
+};
 
 // Everything main.cpp drives the UI through: the contract a front end
 // implements.
@@ -124,6 +140,10 @@ public:
   // stats thread never allocates widgets; the panel grows to the number of legs
   // and shrinks back. Called under ui.lock() from the stats callback.
   virtual void set_link_peers(const std::vector<std::string>& rows) = 0;
+  // The link panes' figures, computed off the UI thread. Called under the
+  // caller's lock, like set_link_peers, so neither takes the FLTK lock.
+  virtual void set_link_stats(const link_stats_view& view) = 0;
+  virtual void set_wan_telemetry(int quality, int rtt_ms) = 0;
   // The ids the token was minted against, and the backplane's row for the
   // bridge this encoder is driving. Written together because they are learned
   // at different times and a partial update would zero the other.

@@ -12,7 +12,7 @@
 
 #include "stats/bitrate_scale.h"
 #include "stats/decision_record.h"
-#include "ui/ui.h"
+#include "stats/link_stats_view.h"
 
 auto stats::scale_encoder_bitrate_locked(double quality,
                                          cumulative_stats* stats,
@@ -58,7 +58,7 @@ auto stats::scale_encoder_bitrate(double quality,
 auto stats::got_rist_statistics(const rist_stats& statistics,
                                 cumulative_stats* stats,
                                 const encode_config& encode_config,
-                                user_interface& ui,
+                                ui_interface& ui,
                                 int* new_bitrate_out) -> bool
 {
   if (stats == nullptr) {
@@ -68,7 +68,6 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
   bool returnVal = false;
 
   // Snapshot for UI display so we don't hold the stats lock across FLTK calls.
-  int bandwidth_snapshot = 0;
   int bandwidth_avg_snapshot = 0;
   int encode_bitrate_avg_snapshot = 0;
   std::uint64_t retransmitted_sum_snapshot = 0;
@@ -155,7 +154,6 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
     // The "current" panes show the whole bond: summed counters and the worst
     // leg's quality/RTT, so a good leg cannot mask a bad one and the numbers do
     // not flip between peers.
-    bandwidth_snapshot = static_cast<int>(peer_totals.bandwidth);
     bandwidth_avg_snapshot = stats->bandwidth_avg;
     encode_bitrate_avg_snapshot = stats->encode_bitrate_avg;
     retransmitted_sum_snapshot = stats->retransmitted_packets_sum;
@@ -163,27 +161,13 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
   }
 
   ui.lock();
-  ui.bandwidth_output->value(std::to_string(bandwidth_snapshot / 1000).c_str());
-  ui.link_quality_output->value(
-      std::to_string(static_cast<int>(peer_totals.quality)).c_str());
-  ui.total_packets_output->value(std::to_string(peer_totals.sent).c_str());
-  ui.retransmitted_packets_output->value(
-      std::to_string(peer_totals.retransmitted).c_str());
-  ui.rtt_output->value(std::to_string(peer_totals.rtt_ms).c_str());
-  ui.encode_bitrate_output->value(
-      std::to_string(encode_config.bitrate.load(std::memory_order_relaxed))
-          .c_str());
+  ui.set_link_stats(build_link_stats_view(peer_totals,
+                                          encode_config,
+                                          bandwidth_avg_snapshot,
+                                          encode_bitrate_avg_snapshot,
+                                          retransmitted_sum_snapshot,
+                                          total_packets_sum_snapshot));
   ui.set_link_peers(peer_rows);
-
-  ui.cumulative_bandwidth_output->value(
-      std::to_string(bandwidth_avg_snapshot / 1000).c_str());
-  ui.cumulative_encode_bitrate_output->value(
-      std::to_string(encode_bitrate_avg_snapshot).c_str());
-  ui.cumulative_retransmitted_packets_output->value(
-      std::to_string(retransmitted_sum_snapshot).c_str());
-  ui.cumulative_total_packets_output->value(
-      std::to_string(total_packets_sum_snapshot).c_str());
-
   ui.unlock();
 
   return returnVal;
