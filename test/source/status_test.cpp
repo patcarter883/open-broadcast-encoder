@@ -2,10 +2,12 @@
 // Copyright (C) 2026 Pat Carter
 
 // The status document: the one shape the operator dashboard, the Qt client and
-// the HTTP API all read. These tests pin the JSON contract -- the exact key
-// set, the null decision, and the promise that no psk-shaped key can appear --
-// without a window, a pipeline or a network.
+// the HTTP API all read. These tests pin the JSON contract -- the exact key set
+// in document order, the null decision, and the promise that no psk-shaped key
+// can appear -- without a window, a pipeline or a network.
 
+#include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -13,6 +15,91 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
+
+namespace
+{
+
+// Document order is part of the contract (the document doubles as the API's
+// field reference), so this is a sequence, not a set.
+std::vector<std::string> keys_of(const nlohmann::ordered_json& node)
+{
+  std::vector<std::string> keys;
+  for (auto it = node.begin(); it != node.end(); ++it) {
+    keys.push_back(it.key());
+  }
+  return keys;
+}
+
+const std::vector<std::string>& top_level_keys()
+{
+  static const std::vector<std::string> keys = {
+      "encoder_name",
+      "state",
+      "state_text",
+      "input_summary",
+      "input_status",
+      "width",
+      "height",
+      "fps",
+      "format",
+      "encode_kbps_target",
+      "encode_kbps_running",
+      "rate_owner",
+      "last_decision",
+      "uplink_headroom_kbps",
+      "bandwidth_kbps",
+      "bandwidth_avg_kbps",
+      "quality_pct",
+      "retransmit_pct",
+      "packets",
+      "rtt_ms",
+      "rtt_avg_ms",
+      "wan_quality",
+      "wan_rtt_ms",
+      "peers",
+      "session_id",
+      "destination",
+      "session_state",
+      "psk_state",
+      "destination_from_backplane",
+      "bridge_present",
+      "bridge_state",
+      "bridge_calibration_verdict",
+      "uptime_s",
+  };
+  return keys;
+}
+
+const std::vector<std::string>& peer_keys()
+{
+  static const std::vector<std::string> keys = {
+      "peer", "leg", "mbps", "quality_pct", "rtt_ms", "retransmit_pct"};
+  return keys;
+}
+
+const std::vector<std::string>& decision_keys()
+{
+  static const std::vector<std::string> keys = {
+      "at_ms", "delta_kbps", "running_kbps", "trigger", "leg"};
+  return keys;
+}
+
+// Assert the whole document shape. Called on more than one snapshot on purpose:
+// a key emitted only under a condition (a "psk_hint" when a key is set, say)
+// never appears in the all-defaults snapshot, so a single check would miss it.
+void check_shape(const core::status_snapshot& s)
+{
+  const auto j = nlohmann::ordered_json::parse(core::to_json(s));
+  CHECK(keys_of(j) == top_level_keys());
+  if (!s.peers.empty()) {
+    CHECK(keys_of(j["peers"][0]) == peer_keys());
+  }
+  if (s.last_decision.has_value()) {
+    CHECK(keys_of(j["last_decision"]) == decision_keys());
+  }
+}
+
+}  // namespace
 
 TEST_CASE("A default snapshot serialises as idle", "[seam][status]")
 {
@@ -77,16 +164,16 @@ TEST_CASE("Peers and a decision round-trip as data, not strings",
   CHECK(j["uptime_s"] == 3661);
 }
 
-TEST_CASE("The document never carries a secret in a free-form field",
-          "[seam][status]")
+// Guarantee: no psk-SHAPED KEY exists. A key-bearing VALUE in a free-text field
+// is reported verbatim -- see "A key-bearing destination is reported verbatim".
+TEST_CASE("The document has no psk-shaped key", "[seam][status]")
 {
   core::status_snapshot s;
   s.psk_state = "set";
   s.session_id = "sess-1";
   s.destination = "rtp://relay.example.net:5000";
 
-  const std::string out = core::to_json(s);
-  const auto j = nlohmann::json::parse(out);
+  const auto j = nlohmann::json::parse(core::to_json(s));
 
   CHECK(j["psk_state"] == "set");
   // No other psk-shaped key exists: the key itself has no place in the
@@ -94,76 +181,74 @@ TEST_CASE("The document never carries a secret in a free-form field",
   CHECK(j.count("psk") == 0);
   CHECK(j.count("psk_key") == 0);
   CHECK(j.count("session_key") == 0);
-  // "psk" appears in the serialised text only as the psk_state member name.
-  REQUIRE(out.find("\"psk_state\"") != std::string::npos);
-  CHECK(out.find("\"psk\"") == std::string::npos);
+  REQUIRE(j.count("psk_state") == 1);
 }
 
 // A key-set test, not a name-by-name one: adding ANY field -- psk_hex, key,
-// token, or a secret nested under peers -- changes the set and fails here,
-// where named count() checks alone would let it through under a new name.
+// token, or a secret nested under peers -- changes the sequence and fails here,
+// where named count() checks alone would let it through under a new name. Run
+// against an empty snapshot AND a fully populated one, because a conditionally
+// emitted key hides from the empty one.
 TEST_CASE("The document's keys are exactly the contract", "[seam][status]")
 {
+  core::status_snapshot empty;
+  check_shape(empty);
+
+  core::status_snapshot full;
+  full.encoder_name = "obc-hunter-01";
+  full.state = core::link_state::streaming;
+  full.state_text = "Streaming";
+  full.input_summary = "MPEG-TS · port 5001";
+  full.input_status = "recv · 1080p30 · 4:2:0-8";
+  full.width = 1920;
+  full.height = 1080;
+  full.fps = 30;
+  full.format = "NV12 8-bit · BT.709 limited";
+  full.encode_kbps_target = 6000;
+  full.encode_kbps_running = 5920;
+  full.rate_owner = "remote_oob";
+  full.last_decision = core::abr_decision {};
+  full.uplink_headroom_kbps = 5420;
+  full.bandwidth_kbps = 5920;
+  full.bandwidth_avg_kbps = 5900;
+  full.quality_pct = 98;
+  full.retransmit_pct = 0.42;
+  full.packets = 12400000;
+  full.rtt_ms = 84;
+  full.rtt_avg_ms = 84;
+  full.wan_quality = 3;
+  full.wan_rtt_ms = 91;
+  full.peers.push_back(core::peer_row {});
+  full.session_id = "sess_8f2c";
+  full.destination = "rist://syd1-b.relay.hvit.net.au:5000";
+  full.session_state = "running";
+  full.psk_state = "set";
+  full.destination_from_backplane = true;
+  full.bridge_present = true;
+  full.bridge_state = "claimed";
+  full.bridge_calibration_verdict = "carries 6000 + 12% overhead";
+  full.uptime_s = 42;
+  check_shape(full);
+}
+
+// The schema promises numbers at every level. A non-finite ratio arrives from a
+// 0/0 rate calculation; nlohmann would serialise it as JSON null, breaking a
+// client that does arithmetic. Both surfaces are checked: the leaf and the
+// peer.
+TEST_CASE("A non-finite ratio is a number, not null", "[seam][status]")
+{
   core::status_snapshot s;
-  s.peers.push_back(core::peer_row {});
-  s.last_decision = core::abr_decision {};
+  s.retransmit_pct = std::numeric_limits<double>::quiet_NaN();
+  core::peer_row p;
+  p.retransmit_pct = std::numeric_limits<double>::infinity();
+  s.peers.push_back(p);
 
-  // ordered_json preserves document order, so this pins the order too: the
-  // document doubles as the API's field reference.
-  const auto j = nlohmann::ordered_json::parse(core::to_json(s));
+  const auto j = nlohmann::json::parse(core::to_json(s));
 
-  auto keys_of = [](const nlohmann::ordered_json& node)
-  {
-    std::vector<std::string> keys;
-    for (auto it = node.begin(); it != node.end(); ++it) {
-      keys.push_back(it.key());
-    }
-    return keys;
-  };
-
-  const std::vector<std::string> expected = {
-      "encoder_name",
-      "state",
-      "state_text",
-      "input_summary",
-      "input_status",
-      "width",
-      "height",
-      "fps",
-      "format",
-      "encode_kbps_target",
-      "encode_kbps_running",
-      "rate_owner",
-      "last_decision",
-      "uplink_headroom_kbps",
-      "bandwidth_kbps",
-      "bandwidth_avg_kbps",
-      "quality_pct",
-      "retransmit_pct",
-      "packets",
-      "rtt_ms",
-      "rtt_avg_ms",
-      "wan_quality",
-      "wan_rtt_ms",
-      "peers",
-      "session_id",
-      "destination",
-      "session_state",
-      "psk_state",
-      "destination_from_backplane",
-      "bridge_present",
-      "bridge_state",
-      "bridge_calibration_verdict",
-      "uptime_s",
-  };
-  CHECK(keys_of(j) == expected);
-
-  CHECK(keys_of(j["peers"][0])
-        == std::vector<std::string> {
-            "peer", "leg", "mbps", "quality_pct", "rtt_ms", "retransmit_pct"});
-  CHECK(keys_of(j["last_decision"])
-        == std::vector<std::string> {
-            "at_ms", "delta_kbps", "running_kbps", "trigger", "leg"});
+  CHECK(j["retransmit_pct"].is_number_float());
+  CHECK(j["retransmit_pct"] == 0.0);
+  CHECK(j["peers"][0]["retransmit_pct"].is_number_float());
+  CHECK(j["peers"][0]["retransmit_pct"] == 0.0);
 }
 
 // The realistic regression is not a re-added field but a value: someone echoing
@@ -188,4 +273,7 @@ TEST_CASE("A key-bearing destination is reported verbatim, never as a new key",
   // The destination is reported verbatim: the document does not invent a
   // masking layer the sender does not have.
   CHECK(j["destination"] == sentinel);
+  // And the shape is unchanged by a populated snapshot (the conditional-key
+  // case).
+  check_shape(s);
 }

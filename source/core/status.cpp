@@ -34,6 +34,15 @@ const char* to_text(link_state s)
   return "unknown";
 }
 
+// A non-finite ratio is reported as zero -- the tree's "0 means not measured"
+// -- never as null: the schema promises numbers at every level, not just at the
+// top. Applied wherever a ratio is emitted, so peers[] cannot disagree with the
+// link.
+double finite_or_zero(double v)
+{
+  return std::isfinite(v) ? v : 0.0;
+}
+
 // ordered_json, not json: the document reads in the order the struct declares
 // its members, which is the order the dashboard and the API documentation use.
 nlohmann::ordered_json peer_to_json(const peer_row& p)
@@ -44,7 +53,7 @@ nlohmann::ordered_json peer_to_json(const peer_row& p)
       {"mbps", p.mbps},
       {"quality_pct", p.quality_pct},
       {"rtt_ms", p.rtt_ms},
-      {"retransmit_pct", p.retransmit_pct},
+      {"retransmit_pct", finite_or_zero(p.retransmit_pct)},
   };
 }
 
@@ -94,10 +103,7 @@ std::string to_json(const status_snapshot& s)
   j["bandwidth_kbps"] = s.bandwidth_kbps;
   j["bandwidth_avg_kbps"] = s.bandwidth_avg_kbps;
   j["quality_pct"] = s.quality_pct;
-  // A non-finite ratio is reported as zero (the tree's "0 means not measured"),
-  // never as null: the schema promises numbers.
-  j["retransmit_pct"] =
-      std::isfinite(s.retransmit_pct) ? s.retransmit_pct : 0.0;
+  j["retransmit_pct"] = finite_or_zero(s.retransmit_pct);
   j["packets"] = s.packets;
   j["rtt_ms"] = s.rtt_ms;
   j["rtt_avg_ms"] = s.rtt_avg_ms;

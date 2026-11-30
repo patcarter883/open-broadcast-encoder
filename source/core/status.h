@@ -51,7 +51,7 @@ struct status_snapshot
 {
   std::string encoder_name;
 
-  link_state state = link_state::idle;
+  link_state state = link_state::idle;  // idle | starting | streaming | failed
   std::string
       state_text;  // "Streaming", "Failed: …" -- the words the operator sees
 
@@ -85,7 +85,7 @@ struct status_snapshot
 
   // session
   std::string session_id;
-  std::string destination;
+  std::string destination;  // verbatim, free text -- never route a key into it
   std::string session_state;  // portal's word: "allocated", "running", "ended",
                               // "" when unknown
   std::string psk_state;  // "set" | "not set" -- never the key
