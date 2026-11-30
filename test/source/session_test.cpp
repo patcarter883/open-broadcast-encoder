@@ -503,15 +503,11 @@ TEST_CASE("rist_address edge cases pin what the parser yields")
 
   core::config_patch empty;
   empty.rist_address = "";
-  CHECK(session.apply(empty).changed);
-  CHECK(lib.output_cfg.host.empty());
-  CHECK(lib.output_cfg.port == 5000);
+  CHECK_FALSE(session.apply(empty).changed);
 
   core::config_patch scheme_only;
   scheme_only.rist_address = "rist://";
-  CHECK(session.apply(scheme_only).changed);
-  CHECK(lib.output_cfg.host.empty());
-  CHECK(lib.output_cfg.port == 5000);
+  CHECK_FALSE(session.apply(scheme_only).changed);
 
   core::config_patch bare;
   bare.rist_address = "10.9.0.20";
@@ -524,6 +520,36 @@ TEST_CASE("rist_address edge cases pin what the parser yields")
   CHECK(session.apply(v6).changed);
   CHECK(lib.output_cfg.host == "[2001:db8::1]");
   CHECK(lib.output_cfg.port == 20000);
+}
+
+// A destination that resolves to no host cannot be sent to, so it is not a
+// change.
+TEST_CASE("an address with no host is refused and leaves the destination alone")
+{
+  library lib {};
+  int saved = 0;
+  core::session s {lib,
+                   [&](const library&)
+                   {
+                     ++saved;
+                     return true;
+                   },
+                   nullptr};
+  lib.output_cfg.address = "rist://10.9.0.14:20000";
+  lib.output_cfg.host = "10.9.0.14";
+  lib.output_cfg.port = 20000;
+
+  for (const std::string empty : {"", "rist://"}) {
+    core::config_patch p;
+    p.rist_address = empty;
+    const auto res = s.apply(p);
+    CHECK_FALSE(res.changed);
+    CHECK(res.refused == std::vector<std::string> {"rist_address"});
+    CHECK(lib.output_cfg.address == "rist://10.9.0.14:20000");
+    CHECK(lib.output_cfg.host == "10.9.0.14");
+    CHECK(lib.output_cfg.port == 20000);
+  }
+  CHECK(saved == 0);
 }
 
 TEST_CASE("the bitrate bounds are inclusive at 1000 and 100000")

@@ -132,11 +132,11 @@ auto session::apply(const config_patch& patch) -> apply_result
                 result);
 
   if (patch.rist_address.has_value()) {
-    if (!configurable) {
+    auto [host, port] = parse_address(*patch.rist_address);
+    if (!configurable || host.empty()) {
       result.refused.emplace_back("rist_address");
     } else if (lib_.output_cfg.address != *patch.rist_address) {
       lib_.output_cfg.address = *patch.rist_address;
-      auto [host, port] = parse_address(*patch.rist_address);
       lib_.output_cfg.host = std::move(host);
       lib_.output_cfg.port = port;
       result.changed = true;
