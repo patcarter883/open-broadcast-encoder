@@ -543,3 +543,12 @@ target_compile_features(end_session_flow_test PRIVATE cxx_std_20)
 target_link_libraries(end_session_flow_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(end_session_flow_test)
+
+# The status document the operator dashboard and the HTTP API share: its JSON
+# form is the contract, and it is parsed here rather than compared as a string.
+add_executable(status_test source/status_test.cpp)
+target_include_directories(status_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(status_test PRIVATE cxx_std_20)
+target_link_libraries(status_test PRIVATE Catch2::Catch2WithMain status_lib)
+catch_discover_tests(status_test)
+
