@@ -4,12 +4,14 @@
 // The unit conversions live here, and only here, because they are the part of
 // this mapping an operator would notice getting wrong:
 //
-//  - librist reports a peer's sender `bandwidth` in BYTES per second
-//    (bond_weight.h: "struct rist_stats_sender_peer::bandwidth, bytes per
-//    second"). The per-leg row shows Mbit/s, the bond shows kbit/s.
+//  - librist reports a peer's sender `bandwidth` in BITS per second:
+//    rist_calculate_bitrate computes 8 * bytes / time (rist-common.c),
+//    stats.c assigns that straight to sender_peer.bandwidth, and
+//    rist-bandwidth-guard.h names the unit outright ("bits per second"). The
+//    per-leg row shows Mbit/s, the bond shows kbit/s.
 //  - stats::push_bounded copies that same sender_peer.bandwidth into
-//    `stats.bandwidth` (stats.cpp:113), so `stats.bandwidth_avg` -- the CMA
-//    over that deque (stats.cpp:121) -- is bytes per second as well.
+//    `stats.bandwidth`, so `stats.bandwidth_avg` -- the CMA over that deque --
+//    is bits per second as well.
 //  - `stats.current_bitrate` is already kbit/s: bitrate_scale.cpp moves it in
 //    steps between k_min_bitrate_kbps and the ceiling, in that unit.
 //  - both retransmit percentages divide by the cumulative SENT packets of the
@@ -30,16 +32,16 @@ namespace core
 {
 namespace
 {
-// bytes per second -> Mbit/s, for one leg's row.
-auto to_mbps(double bytes_per_s) -> int
+// bits per second -> Mbit/s, for one leg's row.
+auto to_mbps(double bps) -> int
 {
-  return static_cast<int>(std::lround(bytes_per_s * 8.0 / 1e6));
+  return static_cast<int>(std::lround(bps / 1e6));
 }
 
-// bytes per second -> kbit/s, for the bond.
-auto to_kbps(double bytes_per_s) -> int
+// bits per second -> kbit/s, for the bond.
+auto to_kbps(double bps) -> int
 {
-  return static_cast<int>(std::lround(bytes_per_s * 8.0 / 1000.0));
+  return static_cast<int>(std::lround(bps / 1000.0));
 }
 
 // Retransmits as a percentage of the packets sent over the same scope. No
@@ -101,7 +103,7 @@ status_snapshot collect_status(const cumulative_stats& stats,
     row.retransmit_pct =
         retransmit_pct(static_cast<std::int64_t>(entry.retransmitted),
                        static_cast<std::int64_t>(entry.sent));
-    bond_kbps += static_cast<double>(entry.bandwidth) * 8.0 / 1000.0;
+    bond_kbps += static_cast<double>(entry.bandwidth) / 1000.0;
     snap.peers.push_back(std::move(row));
   }
 

@@ -36,8 +36,10 @@ namespace bond_weight
 {
 struct leg_sample
 {
-  // struct rist_stats_sender_peer::bandwidth, bytes per second.
-  std::uint64_t bandwidth_bytes_per_s = 0;
+  // struct rist_stats_sender_peer::bandwidth, BITS per second: librist computes
+  // it as 8 * bytes / time (rist-common.c, rist_calculate_bitrate) and
+  // rist-bandwidth-guard.h names the unit outright.
+  std::uint64_t bandwidth_bps = 0;
   std::uint32_t rtt_ms = 0;
   // Cumulative counters from the same stats sample.
   std::uint64_t sent = 0;
@@ -68,7 +70,7 @@ inline auto estimate_leg(const leg_sample& sample, double rotation_share)
     -> estimate
 {
   const double carried_kbps =
-      static_cast<double>(sample.bandwidth_bytes_per_s) * 8.0 / 1000.0;
+      static_cast<double>(sample.bandwidth_bps) / 1000.0;
 
   const double share = std::clamp(rotation_share, 0.0, 1.0);
   const double capacity_kbps =

@@ -79,12 +79,15 @@ struct cumulative_stats
   // deques/aggregates and by readers (UI, scaling logic) when reading them.
   mutable std::mutex mutex;
   std::deque<int> bandwidth;
-  std::deque<int> retransmitted_packets;
-  std::deque<int> total_packets;
+  // Cumulative packet counters, so they are 64-bit here and in their sums: the
+  // samples are librist's running totals, and an int sum of them overflows
+  // within about half an hour of a 20 Mbit/s stream.
+  std::deque<std::uint64_t> retransmitted_packets;
+  std::deque<std::uint64_t> total_packets;
   std::deque<int> encode_bitrate;
   int bandwidth_avg = 0;
-  int retransmitted_packets_sum = 0;
-  int total_packets_sum = 0;
+  std::uint64_t retransmitted_packets_sum = 0;
+  std::uint64_t total_packets_sum = 0;
   int encode_bitrate_avg = 0;
   int current_bitrate = 0;
   double previous_quality = 0.0;

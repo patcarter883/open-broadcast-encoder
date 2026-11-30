@@ -196,11 +196,11 @@ TEST_CASE("adapter names resolve to a device name or to a source address",
 
 TEST_CASE("the leg's measured upload becomes its weight", "[bond_weight]")
 {
-  // 125000 B/s carried with half the rotation = 1000 kbps at the share, so
+  // 1 Mbit/s carried with half the rotation = 1000 kbps at the share, so
   // 2000 kbps with the whole rotation; a clean leg at the RTT floor takes all
   // of it: 2000 kbps / 100 kbps per unit = weight 20.
   bond_weight::leg_sample sample;
-  sample.bandwidth_bytes_per_s = 125000;
+  sample.bandwidth_bps = 1000000;
   sample.rtt_ms = 40;
   sample.sent = 3000;
 
@@ -235,7 +235,7 @@ TEST_CASE("the leg's measured upload becomes its weight", "[bond_weight]")
 
   // A very fast leg is capped, so one gigabit path cannot swamp the bond.
   bond_weight::leg_sample fast;
-  fast.bandwidth_bytes_per_s = 10000000;  // 80 Mbit/s
+  fast.bandwidth_bps = 10000000;  // 10 Mbit/s
   fast.rtt_ms = 40;
   fast.sent = 10000;
   est = bond_weight::estimate_leg(fast, 0.5);
@@ -248,7 +248,7 @@ TEST_CASE("a leg's share is what its carried figure is extrapolated from",
   // The same carried rate under a smaller share implies a larger capacity, so
   // a leg the balancer is starving is not read as a slow leg.
   bond_weight::leg_sample sample;
-  sample.bandwidth_bytes_per_s = 62500;  // 500 kbps carried
+  sample.bandwidth_bps = 500000;  // 500 kbps carried
   sample.rtt_ms = 40;
   sample.sent = 1000;
 

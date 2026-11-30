@@ -73,8 +73,8 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
   int bandwidth_snapshot = 0;
   int bandwidth_avg_snapshot = 0;
   int encode_bitrate_avg_snapshot = 0;
-  int retransmitted_sum_snapshot = 0;
-  int total_packets_sum_snapshot = 0;
+  std::uint64_t retransmitted_sum_snapshot = 0;
+  std::uint64_t total_packets_sum_snapshot = 0;
   peer_stats::aggregate peer_totals;
   std::vector<std::string> peer_rows;
 
@@ -131,9 +131,10 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
     stats->retransmitted_packets_sum =
         std::accumulate(stats->retransmitted_packets.begin(),
                         stats->retransmitted_packets.end(),
-                        0);
-    stats->total_packets_sum = std::accumulate(
-        stats->total_packets.begin(), stats->total_packets.end(), 0);
+                        std::uint64_t {0});
+    stats->total_packets_sum = std::accumulate(stats->total_packets.begin(),
+                                               stats->total_packets.end(),
+                                               std::uint64_t {0});
 
     // 4c: keep the sample per peer identity. librist calls this once per peer
     // per interval, so without the registry the panes render whichever leg

@@ -26,7 +26,7 @@ void add_peer(cumulative_stats& stats,
               const std::string& cname,
               double quality,
               std::uint32_t rtt_ms,
-              std::uint64_t bandwidth_bytes_per_s,
+              std::uint64_t bandwidth_bps,
               std::uint64_t sent,
               std::uint64_t retransmitted)
 {
@@ -35,7 +35,7 @@ void add_peer(cumulative_stats& stats,
   sample.cname = cname;
   sample.quality = quality;
   sample.rtt_ms = rtt_ms;
-  sample.bandwidth = bandwidth_bytes_per_s;
+  sample.bandwidth = bandwidth_bps;
   sample.sent = sent;
   sample.retransmitted = retransmitted;
   stats.peers.observe(sample, 1000);
@@ -66,12 +66,16 @@ TEST_CASE("two bonded legs become two rows and a summed bond",
           "[status_collect]")
 {
   cumulative_stats stats;
-  // librist's per-peer `bandwidth` is bytes per second (bond_weight.h:39).
-  add_peer(stats, 1, "wan-1", 92.4, 41, 1000000, 1000, 10);
-  add_peer(stats, 2, "wan-2", 78.6, 120, 500000, 2000, 60);
-  stats.bandwidth_avg = 1500000;  // bytes per second, CMA of the samples above
+  // librist's per-peer `bandwidth` is BITS per second (rist-common.c computes
+  // 8 * bytes / time; rist-bandwidth-guard.h names the unit).
+  add_peer(stats, 1, "wan-1", 92.4, 41, 8000000, 1000, 10);  // 8 Mbit/s
+  add_peer(stats, 2, "wan-2", 78.6, 120, 4000000, 2000, 60);  // 4 Mbit/s
+  stats.bandwidth_avg = 12000000;  // bits/s, CMA of the samples above
   stats.total_packets_sum = 3000;
   stats.retransmitted_packets_sum = 70;
+  stats.current_bitrate = 5920;
+  stats.wan_quality = 3;
+  stats.wan_rtt = 91;
 
   core::collect_context ctx;
   ctx.state = core::link_state::streaming;
@@ -80,7 +84,7 @@ TEST_CASE("two bonded legs become two rows and a summed bond",
 
   REQUIRE(snap.peers.size() == 2);
 
-  // 1_000_000 B/s * 8 / 1e6 = 8 Mbit/s
+  // 8_000_000 bits/s = 8 Mbit/s
   CHECK(snap.peers[0].peer == "wan-1");
   CHECK(snap.peers[0].leg == "wan-1");
   CHECK(snap.peers[0].mbps == 8);
@@ -105,12 +109,16 @@ TEST_CASE("two bonded legs become two rows and a summed bond",
   CHECK(snap.packets == 3000);
   // 70 / 3000 * 100
   CHECK(snap.retransmit_pct == Catch::Approx(2.3333333));
+  // Passthroughs the first pass never asserted.
+  CHECK(snap.encode_kbps_running == 5920);
+  CHECK(snap.wan_quality == 3);
+  CHECK(snap.wan_rtt_ms == 91);
 }
 
 TEST_CASE("a single leg carries no leg label", "[status_collect]")
 {
   cumulative_stats stats;
-  add_peer(stats, 7, "cable-au", 88.0, 55, 250000, 400, 4);
+  add_peer(stats, 7, "cable-au", 88.0, 55, 2000000, 400, 4);  // 2 Mbit/s
 
   const core::collect_context ctx;
   const core::status_snapshot snap = core::collect_status(stats, ctx);
@@ -121,6 +129,25 @@ TEST_CASE("a single leg carries no leg label", "[status_collect]")
   CHECK(snap.peers[0].leg.empty());
   CHECK(snap.peers[0].mbps == 2);
   CHECK(snap.peers[0].retransmit_pct == Catch::Approx(1.0));
+}
+
+TEST_CASE("retransmits with nothing sent answer zero, not a division",
+          "[status_collect]")
+{
+  cumulative_stats stats;
+  // A peer that has retransmitted before any send was counted: the ratio has no
+  // denominator, and the document must say 0 rather than inf or 100%.
+  add_peer(stats, 1, "wan-1", 90.0, 40, 1000000, 0, 25);
+  stats.total_packets_sum = 0;
+  stats.retransmitted_packets_sum = 25;
+
+  const core::status_snapshot snap =
+      core::collect_status(stats, core::collect_context {});
+
+  REQUIRE(snap.peers.size() == 1);
+  CHECK(snap.peers[0].retransmit_pct == Catch::Approx(0.0));
+  CHECK(snap.retransmit_pct == Catch::Approx(0.0));
+  CHECK(snap.peers[0].mbps == 1);  // 1 Mbit/s still reported
 }
 
 TEST_CASE("a recorded decision is carried, an unstamped one never happened",
