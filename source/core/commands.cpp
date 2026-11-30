@@ -32,36 +32,47 @@ constexpr std::array<const char*, command_table::verb_count> names = {
 static_assert(names.size()
               == static_cast<std::size_t>(verb::apply_config_patch) + 1);
 
-auto index_of(verb id) -> std::size_t
+// False for a value outside the enum: a parsed route can produce one.
+auto index_of(verb id, std::size_t& out) -> bool
 {
-  return static_cast<std::size_t>(id);
+  const auto n = static_cast<std::size_t>(id);
+  if (n >= command_table::verb_count) {
+    return false;
+  }
+  out = n;
+  return true;
 }
 
 }  // namespace
 
 void command_table::bind(verb id, handler h)
 {
-  handlers_[index_of(id)] = std::move(h);
+  std::size_t i = 0;
+  if (index_of(id, i)) {
+    handlers_[i] = std::move(h);
+  }
 }
 
 auto command_table::bound(verb id) const -> bool
 {
-  return static_cast<bool>(handlers_[index_of(id)]);
+  std::size_t i = 0;
+  return index_of(id, i) && static_cast<bool>(handlers_[i]);
 }
 
 auto command_table::dispatch(const command& c) const -> bool
 {
-  const handler& h = handlers_[index_of(c.id)];
-  if (!h) {
+  std::size_t i = 0;
+  if (!index_of(c.id, i) || !handlers_[i]) {
     return false;
   }
-  h(c.arg);
+  handlers_[i](c.arg);
   return true;
 }
 
 auto verb_name(verb id) -> const char*
 {
-  return names[index_of(id)];
+  std::size_t i = 0;
+  return index_of(id, i) ? names[i] : "unknown";
 }
 
 }  // namespace core

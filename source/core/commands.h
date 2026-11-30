@@ -42,7 +42,8 @@ class command_table
 public:
   using handler = std::function<void(const std::string&)>;
 
-  static constexpr std::size_t verb_count = 16;
+  static constexpr std::size_t verb_count =
+      static_cast<std::size_t>(verb::apply_config_patch) + 1;
 
   // A second bind for one verb replaces the first.
   void bind(verb id, handler h);

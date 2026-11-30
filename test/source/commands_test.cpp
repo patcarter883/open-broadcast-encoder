@@ -126,3 +126,15 @@ TEST_CASE("verb_name is distinct and non-empty for every verb")
 
   CHECK(names.size() == std::size(all_verbs));
 }
+
+TEST_CASE("a value outside the enum is refused, not indexed")
+{
+  const auto stray = static_cast<core::verb>(99);
+
+  core::command_table table;
+  table.bind(core::verb::stop, [](const std::string&) {});
+
+  CHECK_FALSE(table.bound(stray));
+  CHECK_FALSE(table.dispatch({stray, ""}));
+  CHECK(std::string(core::verb_name(stray)) == "unknown");
+}
