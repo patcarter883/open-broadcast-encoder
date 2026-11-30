@@ -79,10 +79,7 @@ struct cumulative_stats
   // deques/aggregates and by readers (UI, scaling logic) when reading them.
   mutable std::mutex mutex;
   std::deque<int> bandwidth;
-  // Cumulative packet counters, so they are 64-bit here and in their sums: the
-  // samples are librist's running totals, and an int sum of them overflows
-  // within about half an hour of a 20 Mbit/s stream.
-  std::deque<std::uint64_t> retransmitted_packets;
+  std::deque<std::uint64_t> retransmitted_packets;  // cumulative counters
   std::deque<std::uint64_t> total_packets;
   std::deque<int> encode_bitrate;
   int bandwidth_avg = 0;
@@ -101,13 +98,8 @@ struct cumulative_stats
   int64_t last_decrease_ms = 0;
   double window_quality_sum = 0.0;
   int window_quality_count = 0;
-  // What the last decision actually did, for the dashboard's
-  // "last ABR decision + reason" line (stats/decision_record.h). `leg` is the
-  // identity of the sample that drove it, read for labelling only; an empty
-  // leg means the source carries no peer identity (WAN telemetry).
+  // Last ABR decision (stats/decision_record.h).
   int decision_delta_kbps = 0;
-  // The rate as it stood when this decision was recorded, so a reader cannot
-  // pair a delta from one window with a current_bitrate from another.
   int decision_running_kbps = 0;
   std::string decision_trigger;
   std::string decision_leg;

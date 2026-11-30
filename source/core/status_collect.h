@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Pat Carter
 
-// The collector: live state in, status document out.
-//
-// It is a pure function so the mapping can be tested without a pipeline, a
-// sender or a window. Everything the encoder cannot read from cumulative_stats
-// arrives as plain values in collect_context; nothing here includes FLTK,
-// GStreamer, httplib or libRIST.
-
 #pragma once
 
 #include <cstdint>
@@ -20,8 +13,6 @@ struct cumulative_stats;
 namespace core
 {
 
-// Everything the collector cannot read from cumulative_stats: plain values, so
-// the module needs no GStreamer/FLTK/socket header and can be tested directly.
 struct collect_context
 {
   std::string encoder_name;

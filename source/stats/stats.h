@@ -41,8 +41,6 @@ public:
       const encode_config& encode_config,
       int* new_bitrate_out);
 
-  // The cumulative packet counters are 64-bit (see cumulative_stats); the
-  // int overload would truncate them.
   static inline void push_bounded(std::deque<std::uint64_t>& d,
                                   std::uint64_t value,
                                   std::size_t cap = 1000)

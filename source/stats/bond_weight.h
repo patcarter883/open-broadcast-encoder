@@ -29,26 +29,13 @@
 //
 //   available = carried / share * (1 - retx) * rtt_credit
 //
-// The weight handed to librist is UNITLESS: the sender runs a weighted
-// round-robin over `weight_counter`, counting down by each peer's weight and
-// resetting at the bond's total (udp.c), so only weight/total_weight decides a
-// leg's share -- 25:100 rotates exactly as 1:4 does.
-//
-// That is why the kbps -> weight conversion below has to be calibrated rather
-// than merely proportional: it fixes what "weight 100" MEANS in kbps, and the
-// k_max_weight clamp then bounds how much of the bond one leg may claim. Get
-// the conversion's unit wrong and the clamp bites at the wrong capacity, which
-// distorts the RATIO for mid-speed legs even though the scale itself cancels.
-// One leg's weight therefore says the same thing whether it is bonded with one
-// other leg or five.
+// The weight is unitless: librist rotates over weight/total_weight (udp.c), so
+// k_kbps_per_weight only calibrates what weight 100 means in kbit/s.
 namespace bond_weight
 {
 struct leg_sample
 {
-  // struct rist_stats_sender_peer::bandwidth, BITS per second: librist computes
-  // it as 8 * bytes / time (rist-common.c, rist_calculate_bitrate) and
-  // rist-bandwidth-guard.h names the unit outright.
-  std::uint64_t bandwidth_bps = 0;
+  std::uint64_t bandwidth_bps = 0;  // rist_stats_sender_peer::bandwidth
   std::uint32_t rtt_ms = 0;
   // Cumulative counters from the same stats sample.
   std::uint64_t sent = 0;

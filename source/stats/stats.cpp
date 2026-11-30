@@ -44,10 +44,8 @@ auto stats::scale_encoder_bitrate(double quality,
   const int previous_kbps = stats->current_bitrate;
   const auto outcome = scale_encoder_bitrate_locked(
       quality, stats, encode_config, new_bitrate_out);
-  // A closed window is a decision even when the rate held; only a sample
-  // arriving inside the window decided nothing.
   if (outcome != bitrate_scale::outcome::in_window) {
-    // WAN telemetry carries no peer identity, so the leg is empty by design.
+    // WAN telemetry has no peer identity.
     abr::record_decision(*stats,
                          previous_kbps,
                          stats->current_bitrate,
@@ -87,13 +85,6 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
     if (encode_config.scaling_source.load(std::memory_order_relaxed)
         == bitrate_source::local)
     {
-      // Unchanged on purpose: the ABR answers to librist's own per-sample
-      // quality and its window mean. The per-peer table below is a DISPLAY
-      // rule and must never reach this call (4c).
-      //
-      // The leg recorded here is the identity of the sample handed to this
-      // decision -- read for labelling only, from `sender_peer`, never from
-      // `stats->peers`.
       const std::string leg =
           abr::leg_label(statistics.stats.sender_peer.peer_id,
                          statistics.stats.sender_peer.cname);

@@ -28,9 +28,7 @@ auto scale_locked(double quality,
                   const encode_config& encode_config,
                   int* new_bitrate_out) -> outcome
 {
-  // Every exit writes the out-param: a caller must never read a previous tick's
-  // figure. A refusal decides nothing, so it is `in_window` unless a window
-  // closed -- and no window is evaluated on this path.
+  // A refusal decides nothing.
   if (new_bitrate_out != nullptr) {
     *new_bitrate_out = 0;
   }
@@ -126,8 +124,7 @@ auto scale_locked(double quality,
 
   stats->previous_quality = sampled;
 
-  // The window has closed either way; `held` is a decision too, and that is the
-  // distinction the caller records on.
+  // The window closed either way.
   const outcome result = returnVal ? outcome::stepped : outcome::held;
   if (new_bitrate_out != nullptr) {
     *new_bitrate_out = result == outcome::stepped ? stats->current_bitrate : 0;

@@ -45,30 +45,17 @@ constexpr int64_t k_increase_holdoff_ms = 2000;
 // Floor for the working bitrate. The ceiling is encode_config.bitrate.
 constexpr int k_min_bitrate_kbps = 1000;
 
-// What one call did. A bool cannot answer two questions a caller needs
-// separated: whether the decision window closed at all, and whether the rate
-// moved. Damping by 2 and the floor/ceiling clamps close a window with an
-// unchanged rate, and an ordinary "hold" window closes without ever entering
-// the adjust block -- both stamp `last_decision_ms`, so a recorder keyed on
-// "did the rate move" silently misses the common case.
 enum class outcome
 {
-  in_window,  // too soon after the last decision: nothing was decided
-  held,  // the window closed with no step to take
-  // The window closed and the adjust step was taken. The rate can still land
-  // back on its previous value -- damping by 2 turns a +/-1 step into 0, and
-  // the floor/ceiling clamp can cancel a larger one. A caller that needs "the
-  // value changed" compares *new_bitrate_out, or record_decision's return.
-  stepped,
+  in_window,
+  held,
+  stepped,  // the rate may still be unchanged after damping or a clamp
 };
 
 // One ABR step. `quality` is 0-100 (100 = every packet went first-attempt).
 // The caller MUST hold stats->mutex: the decision-window state lives in stats.
 //
-// `*new_bitrate_out` is ALWAYS written: the rate after the call for `moved`,
-// and 0 for `held`/`in_window` -- so a caller never re-reads current_bitrate
-// under a second lock, and a caller that ignores the outcome cannot mistake a
-// previous tick's figure for this one's.
+// `*new_bitrate_out` is always written: the new rate for `stepped`, else 0.
 auto scale_locked(double quality,
                   cumulative_stats* stats,
                   const encode_config& encode_config,

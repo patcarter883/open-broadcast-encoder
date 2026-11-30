@@ -1,23 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Pat Carter
 
-// The unit conversions live here, and only here, because they are the part of
-// this mapping an operator would notice getting wrong:
-//
-//  - librist reports a peer's sender `bandwidth` in BITS per second:
-//    rist_calculate_bitrate computes 8 * bytes / time (rist-common.c),
-//    stats.c assigns that straight to sender_peer.bandwidth, and
-//    rist-bandwidth-guard.h names the unit outright ("bits per second"). The
-//    per-leg row shows Mbit/s, the bond shows kbit/s.
-//  - stats::push_bounded copies that same sender_peer.bandwidth into
-//    `stats.bandwidth`, so `stats.bandwidth_avg` -- the CMA over that deque --
-//    is bits per second as well.
-//  - `stats.current_bitrate` is already kbit/s: bitrate_scale.cpp moves it in
-//    steps between k_min_bitrate_kbps and the ceiling, in that unit.
-//  - both retransmit percentages divide by the cumulative SENT packets of the
-//    same scope (one leg, or the whole bond), not by the retransmit count and
-//    not by a windowed sample.
-
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -32,20 +15,17 @@ namespace core
 {
 namespace
 {
-// bits per second -> Mbit/s, for one leg's row.
+// librist's sender_peer.bandwidth is bits per second.
 auto to_mbps(double bps) -> int
 {
   return static_cast<int>(std::lround(bps / 1e6));
 }
 
-// bits per second -> kbit/s, for the bond.
 auto to_kbps(double bps) -> int
 {
   return static_cast<int>(std::lround(bps / 1000.0));
 }
 
-// Retransmits as a percentage of the packets sent over the same scope. No
-// packets sent means no answer -- 0, never a division by zero or "100%".
 auto retransmit_pct(std::int64_t retransmitted, std::int64_t sent) -> double
 {
   if (sent <= 0) {
@@ -71,12 +51,10 @@ status_snapshot collect_status(const cumulative_stats& stats,
   snap.format = ctx.format;
 
   snap.encode_kbps_target = ctx.encode_kbps_target;
-  snap.encode_kbps_running = stats.current_bitrate;  // kbit/s already
+  snap.encode_kbps_running = stats.current_bitrate;
   snap.rate_owner = ctx.rate_owner;
   snap.uplink_headroom_kbps = ctx.uplink_headroom_kbps;
 
-  // A decision with no stamp never happened, whatever else is set alongside it:
-  // the stamp is what ties the delta to a window.
   if (stats.last_decision_ms != 0) {
     abr_decision decision;
     decision.at_ms = stats.last_decision_ms;
@@ -88,8 +66,6 @@ status_snapshot collect_status(const cumulative_stats& stats,
   }
 
   const auto& rows = stats.peers.peers();
-  // One row is a single implicit leg, so it gets no leg label; from two rows up
-  // each row is a leg and has to say which.
   const bool bonded = rows.size() > 1;
   double bond_kbps = 0.0;
   snap.peers.reserve(rows.size());
@@ -107,25 +83,21 @@ status_snapshot collect_status(const cumulative_stats& stats,
     snap.peers.push_back(std::move(row));
   }
 
-  // The bond aggregate: sums for the counters, the WORST leg for quality and
-  // RTT (peer_stats::registry::total), so a good leg cannot mask a bad one.
   const peer_stats::aggregate total = stats.peers.total();
   snap.quality_pct = static_cast<int>(std::lround(total.quality));
   snap.rtt_ms = static_cast<int>(total.rtt_ms);
-  // There is no separate average RTT in the model -- the aggregate already
-  // carries the worst leg's figure -- so the average is that same number.
   snap.rtt_avg_ms = snap.rtt_ms;
   snap.bandwidth_kbps = static_cast<int>(std::lround(bond_kbps));
-  // Per-sample CMA of bytes/s, converted here like the per-leg bandwidth.
   snap.bandwidth_avg_kbps = to_kbps(static_cast<double>(stats.bandwidth_avg));
-  snap.packets = static_cast<std::uint64_t>(stats.total_packets_sum);
+  snap.packets = stats.total_packets_sum;
   snap.retransmit_pct =
-      retransmit_pct(stats.retransmitted_packets_sum, stats.total_packets_sum);
+      retransmit_pct(static_cast<std::int64_t>(stats.retransmitted_packets_sum),
+                     static_cast<std::int64_t>(stats.total_packets_sum));
   snap.wan_quality = stats.wan_quality;
   snap.wan_rtt_ms = stats.wan_rtt;
 
   snap.session_id = ctx.session_id;
-  snap.destination = ctx.destination;  // verbatim: free text, never rewritten
+  snap.destination = ctx.destination;
   snap.session_state = ctx.session_state;
   snap.psk_state = ctx.psk_state;
   snap.destination_from_backplane = ctx.destination_from_backplane;

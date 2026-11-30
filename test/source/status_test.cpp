@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Pat Carter
 
-// The status document: the one shape the operator dashboard, the Qt client and
-// the HTTP API all read. These tests pin the JSON contract -- the exact key set
-// in document order, the null decision, and the promise that no psk-shaped key
-// can appear -- without a window, a pipeline or a network.
-
 #include <limits>
 #include <string>
 #include <vector>
@@ -18,8 +13,7 @@
 namespace
 {
 
-// Document order is part of the contract (the document doubles as the API's
-// field reference), so this is a sequence, not a set.
+// Document order is part of the contract, so this is a sequence, not a set.
 std::vector<std::string> keys_of(const nlohmann::ordered_json& node)
 {
   std::vector<std::string> keys;
@@ -83,9 +77,8 @@ const std::vector<std::string>& decision_keys()
   return keys;
 }
 
-// Assert the whole document shape. Called on more than one snapshot on purpose:
-// a key emitted only under a condition (a "psk_hint" when a key is set, say)
-// never appears in the all-defaults snapshot, so a single check would miss it.
+// Run on an empty and on a populated snapshot: a conditional key hides from the
+// empty one.
 void check_shape(const core::status_snapshot& s)
 {
   const auto j = nlohmann::ordered_json::parse(core::to_json(s));
@@ -137,8 +130,6 @@ TEST_CASE("Peers and a decision round-trip as data, not strings",
   second.retransmit_pct = 1.8;
 
   s.peers = {first, second};
-  // Designated: later tasks are guaranteed to reshape this struct, and a
-  // positional brace list would silently reassign meaning when they do.
   s.last_decision = core::abr_decision {.at_ms = 1000,
                                         .delta_kbps = -80,
                                         .running_kbps = 5920,
@@ -162,14 +153,9 @@ TEST_CASE("Peers and a decision round-trip as data, not strings",
   CHECK(j["uptime_s"].is_number_unsigned());
   CHECK(j["uptime_s"] == 3661);
 
-  // The nested objects are richly populated here, which is the only place a
-  // conditionally-emitted key inside peer_to_json/decision_to_json can be seen:
-  // "full" in the contract test carries default-valued peer and decision rows.
   check_shape(s);
 }
 
-// Guarantee: no psk-SHAPED KEY exists. A key-bearing VALUE in a free-text field
-// is reported verbatim -- see "A key-bearing destination is reported verbatim".
 TEST_CASE("The document has no psk-shaped key", "[seam][status]")
 {
   core::status_snapshot s;
@@ -180,7 +166,6 @@ TEST_CASE("The document has no psk-shaped key", "[seam][status]")
   const auto j = nlohmann::ordered_json::parse(core::to_json(s));
 
   CHECK(j["psk_state"] == "set");
-  // No other psk-SHAPED key exists: count() alone would let "psk_hint" through.
   CHECK(j.count("psk") == 0);
   CHECK(j.count("psk_key") == 0);
   CHECK(j.count("session_key") == 0);
@@ -194,11 +179,6 @@ TEST_CASE("The document has no psk-shaped key", "[seam][status]")
   CHECK(psk_shaped == 0);
 }
 
-// A key-set test, not a name-by-name one: adding ANY field -- psk_hex, key,
-// token, or a secret nested under peers -- changes the sequence and fails here,
-// where named count() checks alone would let it through under a new name. Run
-// against an empty snapshot AND a fully populated one, because a conditionally
-// emitted key hides from the empty one.
 TEST_CASE("The document's keys are exactly the contract", "[seam][status]")
 {
   core::status_snapshot empty;
@@ -241,10 +221,6 @@ TEST_CASE("The document's keys are exactly the contract", "[seam][status]")
   check_shape(full);
 }
 
-// The schema promises numbers at every level. A non-finite ratio arrives from a
-// 0/0 rate calculation; nlohmann would serialise it as JSON null, breaking a
-// client that does arithmetic. Both surfaces are checked: the leaf and the
-// peer.
 TEST_CASE("A non-finite ratio is a number, not null", "[seam][status]")
 {
   core::status_snapshot s;
@@ -261,12 +237,10 @@ TEST_CASE("A non-finite ratio is a number, not null", "[seam][status]")
   CHECK(j["peers"][0]["retransmit_pct"] == 0.0);
 }
 
-// The realistic regression is not a re-added field but a value: someone echoing
-// a key-bearing destination or session id into a text field for debugging.
 TEST_CASE("A key-bearing destination is reported verbatim, never as a new key",
           "[seam][status]")
 {
-  const std::string sentinel = "SENTINEL-7f3a9c";  // stands in for a real key
+  const std::string sentinel = "SENTINEL-7f3a9c";
 
   core::status_snapshot s;
   s.encoder_name = sentinel;
@@ -275,12 +249,9 @@ TEST_CASE("A key-bearing destination is reported verbatim, never as a new key",
   s.bridge_state = sentinel;
 
   const auto j = nlohmann::json::parse(core::to_json(s));
-  // Free-text fields may carry anything; what must never appear is a psk-shaped
-  // key invented to hold it.
+
   CHECK(j.count("psk") == 0);
   CHECK(j.count("psk_key") == 0);
   CHECK(j["psk_state"] == "");
-  // The destination is reported verbatim: the document does not invent a
-  // masking layer the sender does not have.
   CHECK(j["destination"] == sentinel);
 }
