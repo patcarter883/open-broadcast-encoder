@@ -380,6 +380,16 @@ target_compile_features(uplink_test PRIVATE cxx_std_20)
 
 catch_discover_tests(uplink_test)
 
+# The bond weight arithmetic on its own: header-only, so the share the estimate
+# divides by and the floor that keeps libRIST from duplicating are pinned with
+# no sender, no libRIST and no socket.
+add_executable(bond_weight_test source/bond_weight_test.cpp)
+target_include_directories(bond_weight_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(bond_weight_test PRIVATE cxx_std_20)
+target_link_libraries(bond_weight_test PRIVATE Catch2::Catch2WithMain)
+
+catch_discover_tests(bond_weight_test)
+
 # --- Encoder-side bonding: two peers, two interfaces, real libRIST -----------
 #
 # This one runs the real sender, because the assertion is on librist's own bind
