@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Pat Carter
+
+#include <utility>
+
+#include "core/session.h"
+
+namespace
+{
+
+template<typename T>
+void assign(const char* name,
+            const std::optional<T>& from,
+            T& to,
+            bool allowed,
+            core::apply_result& out)
+{
+  if (!from.has_value()) {
+    return;
+  }
+  if (!allowed) {
+    out.refused.emplace_back(name);
+    return;
+  }
+  if (to != *from) {
+    to = *from;
+    out.changed = true;
+  }
+}
+
+template<typename T>
+void assign_atomic(const char* name,
+                   const std::optional<T>& from,
+                   std::atomic<T>& to,
+                   bool allowed,
+                   core::apply_result& out)
+{
+  if (!from.has_value()) {
+    return;
+  }
+  if (!allowed) {
+    out.refused.emplace_back(name);
+    return;
+  }
+  if (to.load() != *from) {
+    to.store(*from);
+    out.changed = true;
+  }
+}
+
+}  // namespace
+
+namespace core
+{
+
+session::session(library& lib, std::function<bool(const library&)> persist)
+    : lib_ {lib}
+    , persist_ {std::move(persist)}
+{
+}
+
+auto session::apply(const config_patch& patch) -> apply_result
+{
+  apply_result result;
+  const bool running = this->running();
+  // While running, the library's scaling_source is the effective one.
+  const bool rate_owned_by_receiver = running
+      && lib_.encode_cfg.scaling_source.load() == bitrate_source::remote_oob;
+
+  assign("selected_input_mode",
+         patch.selected_input_mode,
+         lib_.input_cfg.selected_input_mode,
+         !running,
+         result);
+  assign("selected_input",
+         patch.selected_input,
+         lib_.input_cfg.selected_input,
+         !running,
+         result);
+  assign("listen_port",
+         patch.listen_port,
+         lib_.input_cfg.listen_port,
+         !running,
+         result);
+  assign_atomic("mpegts_alignment",
+                patch.mpegts_alignment,
+                lib_.encode_cfg.mpegts_alignment,
+                !running,
+                result);
+  assign("capture_address",
+         patch.capture_address,
+         lib_.input_cfg.capture_address,
+         !running,
+         result);
+  assign("capture_name",
+         patch.capture_name,
+         lib_.input_cfg.capture_name,
+         !running,
+         result);
+  assign("selected_codec",
+         patch.selected_codec,
+         lib_.encode_cfg.selected_codec,
+         !running,
+         result);
+  assign("selected_encoder",
+         patch.selected_encoder,
+         lib_.encode_cfg.selected_encoder,
+         !running,
+         result);
+
+  if (patch.bitrate_kbps.has_value()) {
+    const int kbps = *patch.bitrate_kbps;
+    if (kbps < 1000 || kbps > 100000) {
+      result.refused.emplace_back("bitrate_kbps");
+    } else if (rate_owned_by_receiver) {
+      result.refused.emplace_back("bitrate_kbps");
+    } else if (lib_.encode_cfg.bitrate.load() != kbps) {
+      lib_.encode_cfg.bitrate.store(kbps);
+      result.changed = true;
+    }
+  }
+
+  assign_atomic("scaling_source",
+                patch.scaling_source,
+                lib_.encode_cfg.scaling_source,
+                !running,
+                result);
+
+  if (patch.rist_address.has_value()) {
+    if (running) {
+      result.refused.emplace_back("rist_address");
+    } else if (lib_.output_cfg.address != *patch.rist_address) {
+      lib_.output_cfg.address = *patch.rist_address;
+      auto [host, port] = parse_address(*patch.rist_address);
+      lib_.output_cfg.host = std::move(host);
+      lib_.output_cfg.port = port;
+      result.changed = true;
+    }
+  }
+
+  assign("backplane_url",
+         patch.backplane_url,
+         lib_.hosted.backplane_url,
+         !running,
+         result);
+  assign(
+      "encoder_name", patch.encoder_name, lib_.encoder_name, !running, result);
+  assign("encrypt_wan_leg",
+         patch.encrypt_wan_leg,
+         lib_.bridge_ctl.encrypt_wan_leg,
+         !running,
+         result);
+  assign("bridge_address",
+         patch.bridge_address,
+         lib_.bridge_ctl.address,
+         !running,
+         result);
+  assign("bridge_listen_url",
+         patch.bridge_listen_url,
+         lib_.bridge_ctl.listen_url,
+         !running,
+         result);
+  assign("bridge_forward_to",
+         patch.bridge_forward_to,
+         lib_.bridge_ctl.forward_to,
+         !running,
+         result);
+  assign("bridge_interface",
+         patch.bridge_interface,
+         lib_.bridge_ctl.interface_name,
+         !running,
+         result);
+
+  if (result.changed && persist_) {
+    result.persisted = persist_(lib_);
+  }
+  return result;
+}
+
+auto session::running() const -> bool
+{
+  return lib_.is_running.load();
+}
+
+void session::set_running(bool running)
+{
+  lib_.is_running.store(running);
+}
+
+}  // namespace core

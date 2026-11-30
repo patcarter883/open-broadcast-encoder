@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Pat Carter
+
+#pragma once
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "lib/lib.h"
+
+namespace core
+{
+
+struct config_patch
+{
+  std::optional<input_mode> selected_input_mode;
+  std::optional<std::string> selected_input;
+  std::optional<std::string> listen_port;
+  std::optional<int> mpegts_alignment;
+  std::optional<std::string> capture_address;
+  std::optional<std::string> capture_name;
+  std::optional<codec> selected_codec;
+  std::optional<encoder> selected_encoder;
+  std::optional<int> bitrate_kbps;
+  std::optional<bitrate_source> scaling_source;
+  std::optional<std::string> rist_address;
+  std::optional<std::string> backplane_url;
+  std::optional<std::string> encoder_name;
+  std::optional<bool> encrypt_wan_leg;
+  std::optional<std::string> bridge_address;
+  std::optional<std::string> bridge_listen_url;
+  std::optional<std::string> bridge_forward_to;
+  std::optional<std::string> bridge_interface;
+};
+
+struct apply_result
+{
+  bool changed = false;
+  std::vector<std::string>
+      refused;  // field names, in the order they were refused
+  bool persisted = false;
+};
+
+class session
+{
+public:
+  // `persist` returns false when the write failed; tests inject a counter.
+  session(library& lib, std::function<bool(const library&)> persist);
+
+  auto apply(const config_patch& patch) -> apply_result;
+
+  [[nodiscard]] auto running() const -> bool;
+  void set_running(bool running);
+
+private:
+  library& lib_;
+  std::function<bool(const library&)> persist_;
+};
+
+}  // namespace core

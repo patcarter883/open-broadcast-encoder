@@ -593,3 +593,13 @@ target_compile_features(commands_test PRIVATE cxx_std_20)
 target_link_libraries(commands_test PRIVATE Catch2::Catch2WithMain commands_lib)
 
 catch_discover_tests(commands_test)
+
+# The session's config patch: what applies, what is refused mid-session, and when
+# one persist call happens. No pipeline, no window, no socket.
+add_executable(session_test source/session_test.cpp)
+target_include_directories(session_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(session_test PRIVATE cxx_std_20)
+target_link_libraries(session_test PRIVATE Catch2::Catch2WithMain session_lib
+    open-broadcast-encoder_lib)
+
+catch_discover_tests(session_test)

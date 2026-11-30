@@ -56,3 +56,18 @@ target_link_libraries(commands_lib PUBLIC
     Threads::Threads
     status_lib
 )
+
+# The session's config surface, pinned without a pipeline or a thread.
+add_library(session_lib STATIC)
+target_sources(session_lib ${warning_guard}
+  PUBLIC
+    session.h
+    session.cpp
+)
+target_include_directories(session_lib PUBLIC
+    ${CMAKE_SOURCE_DIR}/source
+)
+target_compile_features(session_lib PUBLIC cxx_std_20)
+target_link_libraries(session_lib PUBLIC
+    open-broadcast-encoder_lib
+)
