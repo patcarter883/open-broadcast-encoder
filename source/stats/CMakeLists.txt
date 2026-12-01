@@ -20,8 +20,6 @@ target_sources(stats_lib ${warning_guard}
   PUBLIC
     stats.h
     stats.cpp
-    link_stats_view.h
-    link_stats_view.cpp
     bitrate_scale.h
     bitrate_scale.cpp
 )

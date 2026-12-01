@@ -6,12 +6,16 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QLabel>
 #include <QPlainTextEdit>
 #include <QString>
 #include <QTimer>
 #include <QWidget>
+#include <algorithm>
 #include <cstdio>
+#include <vector>
 
+#include "core/status.h"
 #include "ui-qt/qt_user_interface.h"
 
 namespace
@@ -34,6 +38,28 @@ QPlainTextEdit* pane(const QString& object_name)
   }
   return windows.first()->findChild<QPlainTextEdit*>(object_name);
 }
+
+std::vector<QString> tile_texts()
+{
+  std::vector<QString> texts;
+  const QWidgetList windows = QApplication::topLevelWidgets();
+  if (windows.isEmpty()) {
+    return texts;
+  }
+  const QList<QLabel*> tiles =
+      windows.first()->findChildren<QLabel*>(QStringLiteral("tileValue"));
+  for (const QLabel* tile : tiles) {
+    texts.push_back(tile->text());
+  }
+  return texts;
+}
+
+bool shows(const char* text)
+{
+  const std::vector<QString> texts = tile_texts();
+  return std::find(texts.cbegin(), texts.cend(), QString::fromUtf8(text))
+      != texts.cend();
+}
 }  // namespace
 
 int main()
@@ -42,15 +68,14 @@ int main()
   ui.init_ui();
 
   ui.set_encode_state("Streaming", false);
-  link_stats_view sample;
-  sample.bandwidth_kbps = 5920;
-  sample.quality_pct = 98;
-  sample.rtt_ms = 84;
-  sample.total_packets = 41231;
-  sample.retransmitted = 12;
-  sample.encode_kbps = 6000;
-  ui.set_link_stats(sample);
-  ui.set_link_peers({"leg 0 · wlan0 · 84 ms", "leg 1 · eth0 · 91 ms"});
+  core::status_snapshot status;
+  status.bandwidth_kbps = 5920;
+  status.quality_pct = 98;
+  status.rtt_ms = 84;
+  status.packets = 41231;
+  status.retransmit_pct = 0.03;
+  status.peers.push_back({"10.0.0.2:5000", "wan-1", 5, 98, 84, 0.03});
+  ui.set_status(status);
   ui.transport_log_append("transport line one");
   ui.encode_log_append("encode line two");
 
@@ -74,8 +99,14 @@ int main()
 
   check(posts == 1, "the posted task did not run exactly once");
 
+  check(shows("5.92 Mbps"), "the bandwidth tile did not take the snapshot");
+  check(shows("98 %"), "the quality tile did not take the snapshot");
+  check(shows("84 ms"), "the rtt tile did not take the snapshot");
+  check(shows("41231"), "the packets tile did not take the snapshot");
+  check(shows("0.03 %"), "the retransmit tile did not take the snapshot");
+
   std::printf("qt_ui_smoke: %s (%d posted, loop exit %d)\n",
-              failures == 0 ? "4 assertions passed" : "failed",
+              failures == 0 ? "all assertions passed" : "failed",
               posts,
               result);
   return failures == 0 && result == 0 ? 0 : 1;

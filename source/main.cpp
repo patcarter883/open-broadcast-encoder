@@ -50,6 +50,7 @@
 #include "control/control.h"
 #include "core/session.h"
 #include "core/session_probe.h"
+#include "core/status_collect.h"
 #include "encode.h"
 #include "encode/appsrc_policy.h"
 #include "lib.h"
@@ -690,6 +691,30 @@ static void close_link_samples()
   g_link_samples.reset();
 }
 
+static auto status_context(const source_geometry& geometry)
+    -> core::collect_context;
+
+// One document per stats interval, collected and written under the one FLTK
+// lock.
+static void publish_status()
+{
+  // The geometry read takes the encode pipeline's lock; never under the FLTK
+  // one.
+  source_geometry geometry;
+  if (const auto encoder = ctx.lib.encoder_ptr.load()) {
+    geometry = encoder->source_geometry_now();
+  }
+  ctx.ui->lock();
+  const core::collect_context status_ctx = status_context(geometry);
+  core::status_snapshot snapshot;
+  {
+    std::lock_guard<std::mutex> guard(ctx.lib.stats.mutex);
+    snapshot = core::collect_status(ctx.lib.stats, status_ctx);
+  }
+  ctx.ui->set_status(snapshot);
+  ctx.ui->unlock();
+}
+
 static auto rist_stats_cb(const rist_stats& stats)
 {
   if (ctx.ui != nullptr) {
@@ -699,11 +724,12 @@ static auto rist_stats_cb(const rist_stats& stats)
     // no second lock here, which also closes the window in which the OOB
     // callback could change current_bitrate between the decision and this read.
     if (stats::got_rist_statistics(
-            stats, &ctx.lib.stats, ctx.lib.encode_cfg, *ctx.ui, &new_bitrate)
+            stats, &ctx.lib.stats, ctx.lib.encode_cfg, &new_bitrate)
         && encoder_snapshot)
     {
       encoder_snapshot->set_encode_bitrate(new_bitrate);
     }
+    publish_status();
   }
 
   // After the sample above, so the reading includes this interval. Telemetry is
@@ -2008,6 +2034,95 @@ static app_session_host g_host;
 // Built in main() before the UI: Start and Stop reach the lifecycle through
 // here.
 static std::unique_ptr<core::session> g_session;
+
+namespace
+{
+// The app's own start, so uptime_s measures the encoder and not the session.
+const auto g_process_started = std::chrono::steady_clock::now();
+
+auto link_state_of(core::session_state state) -> core::link_state
+{
+  switch (state) {
+    case core::session_state::starting:
+      return core::link_state::starting;
+    case core::session_state::streaming:
+      return core::link_state::streaming;
+    case core::session_state::stopping:
+      // Still on the wire while it drains.
+      return core::link_state::streaming;
+    case core::session_state::failed:
+      return core::link_state::failed;
+    case core::session_state::idle:
+      break;
+  }
+  return core::link_state::idle;
+}
+
+auto input_summary_now() -> std::string
+{
+  const input_config& input = ctx.lib.input_cfg;
+  switch (input.selected_input_mode) {
+    case input_mode::mpegts:
+      return "MPEG-TS · port " + input.listen_port;
+    case input_mode::raw_local:
+      return "OBS raw · port " + input.listen_port;
+    case input_mode::sdp:
+      return "SDP · " + input.selected_input;
+    case input_mode::ndi:
+      return "NDI · " + input.selected_input;
+    case input_mode::jpegxs_capture:
+      return "JPEG XS · " + input.capture_name;
+    case input_mode::testsrc:
+      return "Test source";
+    case input_mode::none:
+      break;
+  }
+  return {};
+}
+}  // namespace
+
+// The document's half that is not a RIST counter: what the app already holds.
+static auto status_context(const source_geometry& geometry)
+    -> core::collect_context
+{
+  core::collect_context out;
+  out.encoder_name = ctx.lib.encoder_name;
+  out.state = link_state_of(g_host.state());
+  out.input_summary = input_summary_now();
+  out.width = geometry.width;
+  out.height = geometry.height;
+  out.fps = geometry.fps;
+  out.encode_kbps_target =
+      ctx.lib.encode_cfg.bitrate.load(std::memory_order_relaxed);
+  out.rate_owner =
+      ctx.lib.encode_cfg.scaling_source.load(std::memory_order_relaxed)
+          == bitrate_source::remote_oob
+      ? "remote_oob"
+      : "local";
+  if (const auto measured = sizing_upload_kbps(current_session_is_bridged())) {
+    const int headroom =
+        *measured - rist_stream_rate_kbps(out.encode_kbps_target);
+    out.uplink_headroom_kbps = headroom > 0 ? headroom : 0;
+  }
+  if (const std::optional<hosted_session> held =
+          settings::load_hosted_session();
+      held.has_value())
+  {
+    out.session_id = held->session_id;
+    out.session_state = held->state;
+    out.destination_from_backplane = !held->encoder_target.empty()
+        && held->encoder_target == ctx.lib.output_cfg.address;
+  }
+  out.destination = ctx.lib.output_cfg.address;
+  out.psk_state = ctx.lib.output_cfg.psk.empty() ? "not set" : "set";
+  out.bridge_present = !ctx.lib.bridge_ctl.bridge_uid.empty()
+      || !ctx.lib.bridge_ctl.address.empty();
+  out.uptime_s = static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::seconds>(
+          std::chrono::steady_clock::now() - g_process_started)
+          .count());
+  return out;
+}
 
 static void start_session()
 {

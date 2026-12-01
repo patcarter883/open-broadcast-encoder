@@ -173,6 +173,50 @@ TEST_CASE("a quality sample outside 0-100 is clamped, not displayed",
   CHECK(snap.quality_pct == 0);
 }
 
+TEST_CASE("a full 100 quality survives the clamp", "[status_collect]")
+{
+  cumulative_stats stats;
+  add_peer(stats, 1, "wan-1", 100.0, 30, 6000000, 1000, 0);
+  add_peer(stats, 2, "wan-2", 100.0, 30, 6000000, 1000, 0);
+
+  const core::status_snapshot snap =
+      core::collect_status(stats, core::collect_context {});
+
+  REQUIRE(snap.peers.size() == 2);
+  CHECK(snap.peers[0].quality_pct == 100);
+  CHECK(snap.peers[1].quality_pct == 100);
+  CHECK(snap.quality_pct == 100);
+}
+
+TEST_CASE("packets above INT_MAX survive as 64-bit", "[status_collect]")
+{
+  cumulative_stats stats;
+  stats.total_packets_sum = 3'000'000'000;
+  stats.retransmitted_packets_sum = 0;
+
+  const core::status_snapshot snap =
+      core::collect_status(stats, core::collect_context {});
+
+  CHECK(snap.packets == 3'000'000'000);
+  CHECK(snap.packets
+        > static_cast<std::uint64_t>(std::numeric_limits<int>::max()));
+}
+
+TEST_CASE("a zeroed sample is zeros, not a full quality", "[status_collect]")
+{
+  const cumulative_stats stats;
+
+  const core::status_snapshot snap =
+      core::collect_status(stats, core::collect_context {});
+
+  CHECK(snap.packets == 0);
+  CHECK(snap.bandwidth_kbps == 0);
+  CHECK(snap.bandwidth_avg_kbps == 0);
+  CHECK(snap.quality_pct == 0);
+  CHECK(snap.rtt_ms == 0);
+  CHECK(snap.retransmit_pct == Catch::Approx(0.0));
+}
+
 TEST_CASE("three legs: the aggregate names the worst leg and never flatters it",
           "[status_collect]")
 {

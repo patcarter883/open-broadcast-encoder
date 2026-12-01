@@ -101,7 +101,7 @@ public:
   void set_encoder_target(const std::string& url) override;
   void set_session_psk(const std::string& psk, int psk_aes) override;
   void set_link_peers(const std::vector<std::string>& rows) override;
-  void set_link_stats(const link_stats_view& view) override;
+  void set_status(const core::status_snapshot& status) override;
   void set_wan_telemetry(int quality, int rtt_ms) override;
   void set_hosted_ids(long device_id, long bridge_id) override;
   void transport_log_append(const std::string& msg) const override;

@@ -12,7 +12,6 @@
 
 #include "stats/bitrate_scale.h"
 #include "stats/decision_record.h"
-#include "stats/link_stats_view.h"
 
 auto stats::scale_encoder_bitrate_locked(double quality,
                                          cumulative_stats* stats,
@@ -58,7 +57,6 @@ auto stats::scale_encoder_bitrate(double quality,
 auto stats::got_rist_statistics(const rist_stats& statistics,
                                 cumulative_stats* stats,
                                 const encode_config& encode_config,
-                                ui_interface& ui,
                                 int* new_bitrate_out) -> bool
 {
   if (stats == nullptr) {
@@ -66,14 +64,6 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
   }
 
   bool returnVal = false;
-
-  // Snapshot for UI display so we don't hold the stats lock across FLTK calls.
-  int bandwidth_avg_snapshot = 0;
-  int encode_bitrate_avg_snapshot = 0;
-  std::uint64_t retransmitted_sum_snapshot = 0;
-  std::uint64_t total_packets_sum_snapshot = 0;
-  peer_stats::aggregate peer_totals;
-  std::vector<std::string> peer_rows;
 
   // ONE lock for the whole sample. Locking per step (as before) let the OOB
   // callback on the other thread rewrite current_bitrate between the bitrate
@@ -144,31 +134,7 @@ auto stats::got_rist_statistics(const rist_stats& statistics,
     sample.retransmitted = statistics.stats.sender_peer.retransmitted;
     stats->peers.observe(sample, now_ms);
     stats->peers.prune(now_ms);
-    peer_totals = stats->peers.total();
-    peer_rows.clear();
-    peer_rows.reserve(stats->peers.size());
-    for (const peer_stats::entry& peer : stats->peers.peers()) {
-      peer_rows.push_back(peer_stats::format_row(peer));
-    }
-
-    // The "current" panes show the whole bond: summed counters and the worst
-    // leg's quality/RTT, so a good leg cannot mask a bad one and the numbers do
-    // not flip between peers.
-    bandwidth_avg_snapshot = stats->bandwidth_avg;
-    encode_bitrate_avg_snapshot = stats->encode_bitrate_avg;
-    retransmitted_sum_snapshot = stats->retransmitted_packets_sum;
-    total_packets_sum_snapshot = stats->total_packets_sum;
   }
-
-  ui.lock();
-  ui.set_link_stats(build_link_stats_view(peer_totals,
-                                          encode_config,
-                                          bandwidth_avg_snapshot,
-                                          encode_bitrate_avg_snapshot,
-                                          retransmitted_sum_snapshot,
-                                          total_packets_sum_snapshot));
-  ui.set_link_peers(peer_rows);
-  ui.unlock();
 
   return returnVal;
 }

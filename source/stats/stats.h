@@ -10,20 +10,19 @@
 #include "RISTNet.h"
 #include "lib/lib.h"
 #include "stats/bitrate_scale.h"
-#include "ui/ui_interface.h"
 
 class stats
 {
 public:
   // Applies one RIST stats sample: drives the adaptive bitrate when the scaling
-  // source is `local`, refreshes the rolling UI figures, and reports the new
-  // bitrate through *new_bitrate_out (0 when unchanged). Takes ONE lock across
-  // the bitrate decision, the deque update and the snapshot, so the OOB
-  // callback (a different thread) cannot change current_bitrate in between.
+  // source is `local` and updates the rolling figures the status document
+  // renders, reporting the new bitrate through *new_bitrate_out (0 when
+  // unchanged). Takes ONE lock across the bitrate decision, the deque update
+  // and the snapshot, so the OOB callback (a different thread) cannot change
+  // current_bitrate in between.
   static bool got_rist_statistics(const rist_stats& statistics,
                                   cumulative_stats* stats,
                                   const encode_config& encode_config,
-                                  ui_interface& ui,
                                   int* new_bitrate_out);
   // True when the adjust step was taken. The value may be unchanged afterwards
   // (damping by 2 or a clamp can cancel it); callers that need "did a window

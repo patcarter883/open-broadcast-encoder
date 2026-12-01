@@ -356,12 +356,19 @@ void qt_user_interface::set_encode_state(const std::string& text,
       Qt::QueuedConnection);
 }
 
-void qt_user_interface::set_link_stats(const link_stats_view& view)
+void qt_user_interface::set_status(const core::status_snapshot& status)
 {
   if (window_ == nullptr) {
     return;
   }
-  const link_stats_view sample = view;
+  std::vector<std::string> legs;
+  legs.reserve(status.peers.size());
+  for (const core::peer_row& peer : status.peers) {
+    legs.push_back(peer.leg.empty() ? peer.peer : peer.peer + " · " + peer.leg);
+  }
+  set_link_peers(legs);
+
+  const core::status_snapshot sample = status;
   QMetaObject::invokeMethod(
       window_.get(),
       [this, sample]
@@ -371,9 +378,9 @@ void qt_user_interface::set_link_stats(const link_stats_view& view)
         tile_quality_->setText(QStringLiteral("%1 %").arg(sample.quality_pct));
         tile_rtt_->setText(QStringLiteral("%1 ms").arg(sample.rtt_ms));
         tile_packets_->setText(
-            QString::number(static_cast<qulonglong>(sample.total_packets)));
+            QString::number(static_cast<qulonglong>(sample.packets)));
         tile_retransmit_->setText(
-            QString::number(static_cast<qulonglong>(sample.retransmitted)));
+            QStringLiteral("%1 %").arg(sample.retransmit_pct, 0, 'f', 2));
       },
       Qt::QueuedConnection);
 }

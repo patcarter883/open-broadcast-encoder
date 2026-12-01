@@ -363,17 +363,6 @@ target_link_libraries(decision_record_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(decision_record_test)
 
-# The link panes' arithmetic, pinned without a window: the pure view builder is
-# the only place the sample's numbers are reduced to what the panes show.
-add_executable(link_stats_view_test
-    source/link_stats_view_test.cpp
-    ${CMAKE_SOURCE_DIR}/source/stats/link_stats_view.cpp
-)
-target_include_directories(link_stats_view_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
-target_compile_features(link_stats_view_test PRIVATE cxx_std_20)
-target_link_libraries(link_stats_view_test PRIVATE Catch2::Catch2WithMain)
-
-catch_discover_tests(link_stats_view_test)
 
 # --- Encoder-side bonding: the decisions, pinned without a pipeline ----------
 #
