@@ -141,6 +141,11 @@ jobs:
         apt-get install -y --no-install-recommends
         build-essential cmake ninja-build pkg-config meson
         libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-tools
+        # The -dev packages carry headers only; the suite drives real element
+        # chains, so the runtime plugins must be installed too. Without these
+        # "appsrc" does not exist and the gst tests fail with no element.
+        gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+        gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
         libssl-dev
         qt6-base-dev qt6-base-dev-tools qt6-qpa-plugins
         libgl1-mesa-dev libx11-dev libxft-dev libfontconfig1-dev
