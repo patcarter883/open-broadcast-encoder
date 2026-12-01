@@ -4,6 +4,7 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QFile>
@@ -199,6 +200,11 @@ void qt_user_interface::build_shell()
   rail_column->addWidget(separator, 0, Qt::AlignHCenter);
 
   uplinks_button_ = add_rail_button(rail_column, "◱", "Uplinks");
+  uplinks_button_->setCheckable(false);
+  QObject::connect(uplinks_button_,
+                   &QToolButton::clicked,
+                   window_.get(),
+                   [this] { edit_uplinks(); });
 
   rail_column->addStretch(1);
 
@@ -261,6 +267,9 @@ void qt_user_interface::build_shell()
   tile_rtt_ = add_tile(tile_row, "RTT");
   tile_packets_ = add_tile(tile_row, "Packets");
   tile_retransmit_ = add_tile(tile_row, "Retransmit");
+  tile_calibration_ = add_tile(tile_row, "Bridge calibration");
+  tile_calibration_->setObjectName(QStringLiteral("tileCalibration"));
+  tile_calibration_->setText(QStringLiteral("no calibration"));
   status_body->addWidget(tiles);
 
   peers_ = new QTableWidget(0, 1, status_page);
@@ -664,6 +673,7 @@ void qt_user_interface::build_destination_pane(QWidget* page)
   body->addLayout(form);
 
   build_session_panel(body, page);
+  build_bridge_panel(body, page);
 
   auto* heading = new QLabel(QStringLiteral("Advanced"), page);
   heading->setObjectName(QStringLiteral("sectionTitle"));
@@ -843,6 +853,187 @@ void qt_user_interface::build_session_panel(QVBoxLayout* body, QWidget* page)
   apply_hosted_state();
 }
 
+// Destination ▸ Bridge: what is found, claimed, applied and calibrated here.
+void qt_user_interface::build_bridge_panel(QVBoxLayout* body, QWidget* page)
+{
+  auto* heading = new QLabel(QStringLiteral("Bridge"), page);
+  heading->setObjectName(QStringLiteral("sectionTitle"));
+  body->addWidget(heading);
+
+  auto* form = new QFormLayout();
+  form->setSpacing(10);
+  bridge_address_ = new QLineEdit(page);
+  bridge_address_->setObjectName(QStringLiteral("bridgeAddress"));
+  form->addRow(QStringLiteral("Bridge address"), bridge_address_);
+  body->addLayout(form);
+
+  auto* actions = new QWidget(page);
+  auto* row = new QHBoxLayout(actions);
+  row->setContentsMargins(0, 0, 0, 0);
+  row->setSpacing(8);
+  bridge_find_ = new QPushButton(QStringLiteral("Find"), actions);
+  bridge_find_->setObjectName(QStringLiteral("bridgeFind"));
+  bridge_claim_ = new QPushButton(QStringLiteral("Claim"), actions);
+  bridge_claim_->setObjectName(QStringLiteral("bridgeClaim"));
+  bridge_apply_ = new QPushButton(QStringLiteral("Apply"), actions);
+  bridge_apply_->setObjectName(QStringLiteral("bridgeApply"));
+  bridge_calibrate_ =
+      new QPushButton(QStringLiteral("Calibrate links"), actions);
+  bridge_calibrate_->setObjectName(QStringLiteral("bridgeCalibrate"));
+  bridge_encrypt_ = new QCheckBox(QStringLiteral("Encrypt WAN leg"), actions);
+  bridge_encrypt_->setObjectName(QStringLiteral("bridgeEncrypt"));
+  row->addWidget(bridge_find_);
+  row->addWidget(bridge_claim_);
+  row->addWidget(bridge_apply_);
+  row->addWidget(bridge_calibrate_);
+  row->addStretch(1);
+  row->addWidget(bridge_encrypt_);
+  body->addWidget(actions);
+
+  auto* links = new QFormLayout();
+  links->setSpacing(10);
+  bridge_listen_ = new QLineEdit(page);
+  bridge_listen_->setObjectName(QStringLiteral("bridgeListen"));
+  links->addRow(QStringLiteral("Bridge listens on"), bridge_listen_);
+  bridge_forward_ = new QLineEdit(page);
+  bridge_forward_->setObjectName(QStringLiteral("bridgeForwardTo"));
+  links->addRow(QStringLiteral("Forwards to"), bridge_forward_);
+  bridge_iface_ = new QLineEdit(page);
+  bridge_iface_->setObjectName(QStringLiteral("bridgeInterface"));
+  links->addRow(QStringLiteral("Interface"), bridge_iface_);
+  body->addLayout(links);
+
+  bridge_state_line_ = new QLabel(QStringLiteral("no bridge found"), page);
+  bridge_state_line_->setObjectName(QStringLiteral("bridgeState"));
+  bridge_state_line_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  bridge_state_line_->setWordWrap(true);
+  body->addWidget(bridge_state_line_);
+
+  bridge_token_ = new QLabel(QStringLiteral("no token"), page);
+  bridge_token_->setObjectName(QStringLiteral("bridgeToken"));
+  bridge_token_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  body->addWidget(bridge_token_);
+
+  QObject::connect(
+      bridge_address_,
+      &QLineEdit::editingFinished,
+      page,
+      [this]
+      {
+        if (loading_) {
+          return;
+        }
+        const std::string text =
+            bridge_address_->text().trimmed().toStdString();
+        if (model_.bridge_address.has_value() && *model_.bridge_address == text)
+        {
+          return;
+        }
+        // A new address means the bridge found earlier is not the
+        // one being pointed at.
+        bridge_known_ = false;
+        bridge_uid_.clear();
+        apply_bridge_state();
+        core::config_patch patch;
+        patch.bridge_address = text;
+        dispatch_field(patch);
+      });
+
+  QObject::connect(bridge_listen_,
+                   &QLineEdit::editingFinished,
+                   page,
+                   [this]
+                   {
+                     if (loading_) {
+                       return;
+                     }
+                     const std::string text =
+                         bridge_listen_->text().trimmed().toStdString();
+                     if (model_.bridge_listen_url.has_value()
+                         && *model_.bridge_listen_url == text) {
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.bridge_listen_url = text;
+                     dispatch_field(patch);
+                   });
+
+  QObject::connect(bridge_forward_,
+                   &QLineEdit::editingFinished,
+                   page,
+                   [this]
+                   {
+                     if (loading_) {
+                       return;
+                     }
+                     const std::string text =
+                         bridge_forward_->text().trimmed().toStdString();
+                     if (model_.bridge_forward_to.has_value()
+                         && *model_.bridge_forward_to == text) {
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.bridge_forward_to = text;
+                     dispatch_field(patch);
+                   });
+
+  QObject::connect(bridge_iface_,
+                   &QLineEdit::editingFinished,
+                   page,
+                   [this]
+                   {
+                     if (loading_) {
+                       return;
+                     }
+                     const std::string text =
+                         bridge_iface_->text().trimmed().toStdString();
+                     if (model_.bridge_interface.has_value()
+                         && *model_.bridge_interface == text) {
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.bridge_interface = text;
+                     dispatch_field(patch);
+                   });
+
+  QObject::connect(
+      bridge_encrypt_,
+      &QCheckBox::toggled,
+      page,
+      [this](bool on)
+      {
+        if (loading_) {
+          return;
+        }
+        if (model_.encrypt_wan_leg.has_value() && *model_.encrypt_wan_leg == on)
+        {
+          return;
+        }
+        core::config_patch patch;
+        patch.encrypt_wan_leg = on;
+        dispatch_field(patch);
+      });
+
+  QObject::connect(bridge_find_,
+                   &QPushButton::clicked,
+                   page,
+                   [this] { dispatch_bridge(core::verb::bridge_find); });
+  QObject::connect(bridge_claim_,
+                   &QPushButton::clicked,
+                   page,
+                   [this] { dispatch_bridge(core::verb::bridge_claim); });
+  QObject::connect(bridge_apply_,
+                   &QPushButton::clicked,
+                   page,
+                   [this] { dispatch_bridge(core::verb::bridge_apply); });
+  QObject::connect(bridge_calibrate_,
+                   &QPushButton::clicked,
+                   page,
+                   [this] { dispatch_bridge(core::verb::bridge_calibrate); });
+
+  apply_bridge_state();
+}
+
 void qt_user_interface::set_config(const core::config_patch& current)
 {
   model_ = current;
@@ -910,8 +1101,30 @@ void qt_user_interface::populate_panes(const core::config_patch& current)
     session_encoder_name_->setText(
         QString::fromStdString(current.encoder_name.value_or(std::string {})));
   }
+  if (bridge_address_ != nullptr) {
+    bridge_address_->setText(QString::fromStdString(
+        current.bridge_address.value_or(std::string {})));
+  }
+  if (bridge_listen_ != nullptr) {
+    bridge_listen_->setText(QString::fromStdString(
+        current.bridge_listen_url.value_or(std::string {})));
+  }
+  if (bridge_forward_ != nullptr) {
+    bridge_forward_->setText(QString::fromStdString(
+        current.bridge_forward_to.value_or(std::string {})));
+  }
+  if (bridge_iface_ != nullptr) {
+    bridge_iface_->setText(QString::fromStdString(
+        current.bridge_interface.value_or(std::string {})));
+  }
+  if (bridge_encrypt_ != nullptr) {
+    bridge_encrypt_->setChecked(current.encrypt_wan_leg.value_or(false));
+  }
   loading_ = false;
   rebuild_bond_rows();
+  if (uplinks_dialog_ != nullptr) {
+    rebuild_uplink_rows();
+  }
 }
 
 // Every chip here is derived from the status document; none is a setting.
@@ -1029,16 +1242,17 @@ void qt_user_interface::rebuild_bond_rows()
 }
 
 // One field per patch, through the table; a refusal puts the widget back.
-void qt_user_interface::dispatch_field(const core::config_patch& patch)
+auto qt_user_interface::dispatch_field(const core::config_patch& patch) -> bool
 {
   if (loading_ || commands_ == nullptr) {
-    return;
+    return false;
   }
   const bool accepted = commands_->dispatch(
       {core::verb::apply_config_patch, core::config_patch_to_json(patch)});
   if (!accepted) {
     populate_panes(model_);
   }
+  return accepted;
 }
 
 // The session's rules, reflected: the pane never re-enforces them.
@@ -1065,6 +1279,24 @@ void qt_user_interface::apply_lock_state()
   for (QLineEdit* edit : bond_edits_) {
     edit->setEnabled(idle);
     edit->setToolTip(idle ? QString() : fixed);
+  }
+  // The bridge link fields and the WAN leg are pre-session settings too.
+  for (QWidget* field : {static_cast<QWidget*>(bridge_listen_),
+                         static_cast<QWidget*>(bridge_forward_),
+                         static_cast<QWidget*>(bridge_iface_),
+                         static_cast<QWidget*>(bridge_encrypt_)})
+  {
+    if (field != nullptr) {
+      field->setEnabled(idle);
+      field->setToolTip(idle ? QString() : fixed);
+    }
+  }
+  if (uplinks_dialog_ != nullptr) {
+    if (uplink_add_button_ != nullptr) {
+      uplink_add_button_->setEnabled(idle);
+      uplink_add_button_->setToolTip(idle ? QString() : fixed);
+    }
+    rebuild_uplink_rows();
   }
   if (encode_bitrate_ != nullptr) {
     const bool locked = !idle && rate_owner_ != "local";
@@ -1167,8 +1399,31 @@ void qt_user_interface::set_link_peers(const std::vector<std::string>& rows)
 void qt_user_interface::set_adapter_roster(
     const std::vector<ui_adapter>& adapters)
 {
-  // The dialog that reads this roster is the next task; nothing renders it yet.
-  (void)adapters;
+  if (window_ == nullptr) {
+    return;
+  }
+  const std::vector<ui_adapter> roster = adapters;
+  QMetaObject::invokeMethod(
+      window_.get(),
+      [this, roster]
+      {
+        adapters_ = roster;
+        if (uplink_adapter_ != nullptr) {
+          const QString keep = uplink_adapter_->currentData().toString();
+          uplink_adapter_->clear();
+          for (const ui_adapter& adapter : adapters_) {
+            uplink_adapter_->addItem(
+                QStringLiteral("%1  (%2)")
+                    .arg(QString::fromStdString(adapter.name),
+                         QString::fromStdString(adapter.ipv4)),
+                QString::fromStdString(adapter.name));
+          }
+          if (!keep.isEmpty()) {
+            select_combo_data(uplink_adapter_, uplink_adapter_->findData(keep));
+          }
+        }
+      },
+      Qt::QueuedConnection);
 }
 
 void qt_user_interface::set_uplinks_allowed(bool allowed, std::string reason)
@@ -1221,20 +1476,180 @@ void qt_user_interface::set_input_status(const std::string& text)
       Qt::QueuedConnection);
 }
 
-void qt_user_interface::set_bridge_discovered(const std::string&,
-                                              const std::string&,
-                                              const std::string&,
-                                              bool)
+void qt_user_interface::set_bridge_discovered(const std::string& uid,
+                                              const std::string& address,
+                                              const std::string& text,
+                                              bool is_error)
 {
+  if (window_ == nullptr) {
+    return;
+  }
+  const QString line = QString::fromStdString(text);
+  const QString addr = QString::fromStdString(address);
+  const std::string found = uid;
+  QMetaObject::invokeMethod(
+      window_.get(),
+      [this, found, addr, line, is_error]
+      {
+        if (!found.empty()) {
+          bridge_uid_ = found;
+          bridge_known_ = true;
+        }
+        if (!addr.isEmpty() && bridge_address_ != nullptr) {
+          loading_ = true;
+          bridge_address_->setText(addr);
+          loading_ = false;
+        }
+        set_bridge_state_line(line, is_error);
+        bridge_busy_ = false;
+        apply_bridge_state();
+      },
+      Qt::QueuedConnection);
 }
 
-void qt_user_interface::set_bridge_token(const std::string&) {}
+// The value is dropped on the calling thread; only the fact of a token crosses.
+void qt_user_interface::set_bridge_token(const std::string& token)
+{
+  if (window_ == nullptr) {
+    return;
+  }
+  const bool present = !token.empty();
+  QMetaObject::invokeMethod(
+      window_.get(),
+      [this, present]
+      {
+        bridge_token_set_ = present;
+        bridge_busy_ = false;
+        apply_bridge_state();
+      },
+      Qt::QueuedConnection);
+}
 
-void qt_user_interface::set_bridge_message(const std::string&, bool) {}
+void qt_user_interface::set_bridge_message(const std::string& text,
+                                           bool is_error)
+{
+  if (window_ == nullptr) {
+    return;
+  }
+  const QString line = QString::fromStdString(text);
+  QMetaObject::invokeMethod(
+      window_.get(),
+      [this, line, is_error]
+      {
+        set_bridge_state_line(line, is_error);
+        bridge_busy_ = false;
+        apply_bridge_state();
+      },
+      Qt::QueuedConnection);
+}
 
-void qt_user_interface::set_bridge_calibration(const std::string&, bool) {}
+// The verdict becomes the Status pane's tile; a measurement taken while idle
+// predates whatever session starts next.
+void qt_user_interface::set_bridge_calibration(const std::string& text,
+                                               bool is_error)
+{
+  if (tile_calibration_ == nullptr) {
+    return;
+  }
+  const QString verdict = QString::fromStdString(text);
+  QMetaObject::invokeMethod(
+      tile_calibration_,
+      [this, verdict, is_error]
+      {
+        calibration_before_session_ = session_idle_;
+        if (verdict.isEmpty()) {
+          tile_calibration_->setText(QStringLiteral("no calibration"));
+        } else {
+          tile_calibration_->setText(
+              calibration_before_session_
+                  ? verdict + QStringLiteral(" \u00b7 before this session")
+                  : verdict + QStringLiteral(" \u00b7 during the session"));
+        }
+        tile_calibration_->setProperty("failed", is_error);
+        tile_calibration_->style()->unpolish(tile_calibration_);
+        tile_calibration_->style()->polish(tile_calibration_);
+        bridge_busy_ = false;
+        apply_bridge_state();
+      },
+      Qt::QueuedConnection);
+}
 
-void qt_user_interface::set_bridge_calibrate_enabled(bool) {}
+void qt_user_interface::set_bridge_calibrate_enabled(bool on)
+{
+  if (window_ == nullptr) {
+    return;
+  }
+  QMetaObject::invokeMethod(
+      window_.get(),
+      [this, on]
+      {
+        bridge_calibrate_enabled_ = on;
+        apply_bridge_state();
+      },
+      Qt::QueuedConnection);
+}
+
+void qt_user_interface::set_bridge_state_line(const QString& text,
+                                              bool is_error)
+{
+  if (bridge_state_line_ == nullptr) {
+    return;
+  }
+  bridge_state_line_->setText(text);
+  bridge_state_line_->setProperty("failed", is_error);
+  bridge_state_line_->style()->unpolish(bridge_state_line_);
+  bridge_state_line_->style()->polish(bridge_state_line_);
+}
+
+// What the orchestrator's last word allows; the pane adds no rule of its own.
+void qt_user_interface::apply_bridge_state()
+{
+  if (bridge_find_ == nullptr) {
+    return;
+  }
+  bridge_token_->setText(bridge_token_set_ ? QStringLiteral("pair token set")
+                                           : QStringLiteral("no token"));
+  auto allow = [](QPushButton* button, bool on, const QString& why)
+  {
+    button->setEnabled(on);
+    button->setToolTip(on ? QString() : why);
+  };
+  const QString busy = QStringLiteral("A bridge request is already running.");
+  allow(bridge_find_, !bridge_busy_, busy);
+  allow(bridge_claim_,
+        bridge_known_ && !bridge_token_set_ && !bridge_busy_,
+        !bridge_known_
+            ? QStringLiteral("Find the bridge first.")
+            : (bridge_token_set_
+                   ? QStringLiteral("Already claimed by this encoder.")
+                   : busy));
+  allow(bridge_apply_,
+        bridge_known_ && bridge_token_set_ && !bridge_busy_,
+        !bridge_known_ ? QStringLiteral("Find the bridge first.")
+                       : (!bridge_token_set_
+                              ? QStringLiteral("Claim the bridge first - no "
+                                               "pair token held.")
+                              : busy));
+  // DT-28: set_bridge_calibrate_enabled already answers the pre-start rule.
+  allow(bridge_calibrate_,
+        bridge_calibrate_enabled_,
+        QStringLiteral("Calibration is a pre-start action: stop the stream "
+                       "to calibrate."));
+}
+
+// Every action here is long-running: go down now, and the next report lifts it.
+void qt_user_interface::dispatch_bridge(core::verb id)
+{
+  if (commands_ == nullptr) {
+    return;
+  }
+  bridge_busy_ = true;
+  apply_bridge_state();
+  if (!commands_->dispatch({id, {}})) {
+    bridge_busy_ = false;
+    apply_bridge_state();
+  }
+}
 
 void qt_user_interface::set_upload_calibration(const std::string&, bool) {}
 
@@ -1436,7 +1851,228 @@ void qt_user_interface::choose_capture_input(input_config*) {}
 
 void qt_user_interface::refresh_capture(FuncPtr) {}
 
-void qt_user_interface::edit_uplinks() {}
+// The picker: a modal that edits the bond one leg per patch. A bridged session
+// sends one link, so the router owns the bond and this door is shut too.
+void qt_user_interface::edit_uplinks()
+{
+  if (window_ == nullptr) {
+    return;
+  }
+  if (bridge_present_) {
+    if (status_message_ != nullptr) {
+      status_message_->setText(
+          QStringLiteral("Bonding belongs to the router: a bridged session "
+                         "sends one link from this encoder."));
+    }
+    return;
+  }
+  if (uplinks_dialog_ != nullptr) {
+    uplinks_dialog_->raise();
+    return;
+  }
+
+  auto* dialog = new QDialog(window_.get());
+  dialog->setObjectName(QStringLiteral("uplinksDialog"));
+  dialog->setWindowTitle(QStringLiteral("Bond uplinks"));
+  dialog->setModal(true);
+  auto* column = new QVBoxLayout(dialog);
+
+  auto* chooser = new QHBoxLayout();
+  uplink_adapter_ = new QComboBox(dialog);
+  uplink_adapter_->setObjectName(QStringLiteral("uplinkAdapter"));
+  for (const ui_adapter& adapter : adapters_) {
+    uplink_adapter_->addItem(QStringLiteral("%1  (%2)")
+                                 .arg(QString::fromStdString(adapter.name),
+                                      QString::fromStdString(adapter.ipv4)),
+                             QString::fromStdString(adapter.name));
+  }
+  uplink_add_weight_ = new QLineEdit(QStringLiteral("100"), dialog);
+  uplink_add_weight_->setObjectName(QStringLiteral("uplinkAddWeight"));
+  uplink_add_button_ = new QPushButton(QStringLiteral("Add"), dialog);
+  uplink_add_button_->setObjectName(QStringLiteral("uplinkAdd"));
+  uplink_add_button_->setEnabled(session_idle_);
+  uplink_add_button_->setToolTip(
+      session_idle_ ? QString()
+                    : QStringLiteral("Stop the session to change this."));
+  chooser->addWidget(uplink_adapter_, 1);
+  chooser->addWidget(uplink_add_weight_);
+  chooser->addWidget(uplink_add_button_);
+  column->addLayout(chooser);
+
+  auto* hint = new QLabel(QStringLiteral("One leg per adapter, all to the same "
+                                         "host and port."),
+                          dialog);
+  hint->setWordWrap(true);
+  column->addWidget(hint);
+
+  uplink_rows_host_ = new QWidget(dialog);
+  uplink_rows_ = new QVBoxLayout(uplink_rows_host_);
+  uplink_rows_->setContentsMargins(0, 0, 0, 0);
+  column->addWidget(uplink_rows_host_, 1);
+
+  auto* buttons = new QHBoxLayout();
+  auto* measure = new QPushButton(QStringLiteral("Measure all"), dialog);
+  measure->setObjectName(QStringLiteral("uplinkMeasureAll"));
+  measure->setToolTip(
+      QStringLiteral("Probe each uplink in turn and set the bond weights"));
+  measure->setEnabled(static_cast<bool>(measure_all_));
+  auto* done = new QPushButton(QStringLiteral("Done"), dialog);
+  done->setObjectName(QStringLiteral("uplinkDone"));
+  buttons->addWidget(measure);
+  buttons->addStretch(1);
+  buttons->addWidget(done);
+  column->addLayout(buttons);
+
+  uplinks_dialog_ = dialog;
+  rebuild_uplink_rows();
+
+  QObject::connect(uplink_add_button_,
+                   &QPushButton::clicked,
+                   dialog,
+                   [this] { add_uplink_leg(); });
+  QObject::connect(done,
+                   &QPushButton::clicked,
+                   dialog,
+                   [this]
+                   {
+                     if (uplinks_dialog_ != nullptr) {
+                       uplinks_dialog_->hide();
+                       uplinks_dialog_->deleteLater();
+                       uplinks_dialog_ = nullptr;
+                       uplink_rows_ = nullptr;
+                       uplink_rows_host_ = nullptr;
+                       uplink_adapter_ = nullptr;
+                       uplink_add_weight_ = nullptr;
+                       uplink_add_button_ = nullptr;
+                     }
+                   });
+  QObject::connect(
+      measure, &QPushButton::clicked, dialog, [this] { measure_uplinks(); });
+  dialog->open();
+}
+
+// One row per leg: its name, an editable weight and the way to drop it.
+void qt_user_interface::rebuild_uplink_rows()
+{
+  if (uplink_rows_ == nullptr) {
+    return;
+  }
+  while (QLayoutItem* item = uplink_rows_->takeAt(0)) {
+    if (QWidget* widget = item->widget()) {
+      widget->deleteLater();
+    }
+    delete item;
+  }
+  if (!model_.uplinks.has_value()) {
+    return;
+  }
+  const QString locked = QStringLiteral("Stop the session to change this.");
+  for (const core::leg_weight& leg : *model_.uplinks) {
+    auto* row = new QWidget(uplink_rows_host_);
+    auto* line = new QHBoxLayout(row);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(8);
+    auto* name = new QLabel(QString::fromStdString(leg.name), row);
+    auto* weight = new QLineEdit(row);
+    weight->setObjectName(QStringLiteral("uplinkWeight"));
+    weight->setProperty("leg", QString::fromStdString(leg.name));
+    weight->setText(QString::number(leg.fixed_weight.value_or(1)));
+    weight->setEnabled(session_idle_);
+    weight->setToolTip(session_idle_ ? QString() : locked);
+    auto* remove = new QPushButton(QStringLiteral("Remove"), row);
+    remove->setObjectName(QStringLiteral("uplinkRemove"));
+    remove->setProperty("leg", QString::fromStdString(leg.name));
+    remove->setEnabled(session_idle_);
+    remove->setToolTip(session_idle_ ? QString() : locked);
+    line->addWidget(name, 1);
+    line->addWidget(weight);
+    line->addWidget(remove);
+    uplink_rows_->addWidget(row);
+
+    const std::string leg_name = leg.name;
+    QObject::connect(
+        weight,
+        &QLineEdit::editingFinished,
+        row,
+        [this, weight, leg_name]
+        {
+          if (loading_) {
+            return;
+          }
+          bool ok = false;
+          const int value = weight->text().trimmed().toInt(&ok);
+          if (!ok || value < 1) {
+            populate_panes(model_);
+            return;
+          }
+          if (model_.uplinks.has_value()) {
+            for (const core::leg_weight& current : *model_.uplinks) {
+              if (current.name == leg_name && current.fixed_weight == value) {
+                return;
+              }
+            }
+          }
+          core::config_patch patch;
+          patch.uplinks.emplace();
+          patch.uplinks->push_back({leg_name, value});
+          dispatch_field(patch);
+        });
+    QObject::connect(remove,
+                     &QPushButton::clicked,
+                     row,
+                     [this, leg_name] { remove_uplink_leg(leg_name); });
+  }
+}
+
+// A weight present sets or adds; a name alone removes.
+void qt_user_interface::add_uplink_leg()
+{
+  if (!session_idle_ || uplink_adapter_ == nullptr
+      || uplink_adapter_->currentIndex() < 0)
+  {
+    return;
+  }
+  const std::string name =
+      uplink_adapter_->currentData().toString().toStdString();
+  bool ok = false;
+  const int weight = uplink_add_weight_ != nullptr
+      ? uplink_add_weight_->text().trimmed().toInt(&ok)
+      : 100;
+  if (name.empty() || !ok || weight < 1) {
+    return;
+  }
+  core::config_patch patch;
+  patch.uplinks.emplace();
+  patch.uplinks->push_back({name, weight});
+  dispatch_field(patch);
+}
+
+void qt_user_interface::remove_uplink_leg(const std::string& name)
+{
+  core::config_patch patch;
+  patch.uplinks.emplace();
+  patch.uplinks->emplace_back(name, std::nullopt);
+  dispatch_field(patch);
+}
+
+// The pane behind the dialog carries the progress, so it closes first.
+void qt_user_interface::measure_uplinks()
+{
+  if (!measure_all_) {
+    return;
+  }
+  if (uplinks_dialog_ != nullptr) {
+    uplinks_dialog_->hide();
+    uplinks_dialog_->deleteLater();
+    uplinks_dialog_ = nullptr;
+    uplink_rows_ = nullptr;
+    uplink_rows_host_ = nullptr;
+    uplink_adapter_ = nullptr;
+    uplink_add_weight_ = nullptr;
+    uplink_add_button_ = nullptr;
+  }
+  measure_all_();
+}
 
 void qt_user_interface::lock() {}
 

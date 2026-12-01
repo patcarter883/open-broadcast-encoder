@@ -13,13 +13,16 @@
 #include "ui/ui_interface.h"
 
 class QApplication;
+class QCheckBox;
 class QComboBox;
+class QDialog;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QMainWindow;
 class QPlainTextEdit;
 class QPushButton;
+class QString;
 class QStackedWidget;
 class QTableWidget;
 class QToolButton;
@@ -122,14 +125,23 @@ private:
   // The chips and read-only fields the status document decides.
   void apply_destination_state();
   void rebuild_bond_rows();
-  // One field per patch, through the table; a refusal puts the widget back.
-  void dispatch_field(const core::config_patch& patch);
   void apply_lock_state();
   void build_session_panel(QVBoxLayout* body, QWidget* page);
+  // The bridge's address, the four actions, the link fields and the token line.
+  void build_bridge_panel(QVBoxLayout* body, QWidget* page);
   // The four verbs, and what the orchestrator's last word allows.
   void apply_hosted_state();
   void dispatch_hosted(core::verb id);
   void confirm_end_session();
+  void apply_bridge_state();
+  void dispatch_bridge(core::verb id);
+  void set_bridge_state_line(const QString& text, bool is_error);
+  // One field per patch, through the table; a refusal puts the widget back.
+  bool dispatch_field(const core::config_patch& patch);
+  void rebuild_uplink_rows();
+  void add_uplink_leg();
+  void remove_uplink_leg(const std::string& name);
+  void measure_uplinks();
 
   core::command_table* commands_ = nullptr;
   std::unique_ptr<QApplication> app_;
@@ -174,9 +186,38 @@ private:
   QPushButton* hosted_signout_ = nullptr;
   QPushButton* hosted_allocate_ = nullptr;
   QPushButton* hosted_end_session_ = nullptr;
+  // Destination ▸ Bridge: one address, four actions, three link fields.
+  QLineEdit* bridge_address_ = nullptr;
+  QPushButton* bridge_find_ = nullptr;
+  QPushButton* bridge_claim_ = nullptr;
+  QPushButton* bridge_apply_ = nullptr;
+  QPushButton* bridge_calibrate_ = nullptr;
+  QCheckBox* bridge_encrypt_ = nullptr;
+  QLineEdit* bridge_listen_ = nullptr;
+  QLineEdit* bridge_forward_ = nullptr;
+  QLineEdit* bridge_iface_ = nullptr;
+  QLabel* bridge_state_line_ = nullptr;
+  QLabel* bridge_token_ = nullptr;
+  QLabel* tile_calibration_ = nullptr;
+  // The modal picker, built on demand; null whenever it is closed.
+  QDialog* uplinks_dialog_ = nullptr;
+  QVBoxLayout* uplink_rows_ = nullptr;
+  QWidget* uplink_rows_host_ = nullptr;
+  QComboBox* uplink_adapter_ = nullptr;
+  QLineEdit* uplink_add_weight_ = nullptr;
+  QPushButton* uplink_add_button_ = nullptr;
+  std::vector<ui_adapter> adapters_;
   // The status document's say over the pane; no config field holds these.
   bool destination_from_backplane_ = false;
   bool bridge_present_ = false;
+  // What the bridge reports: a uid was found, a pair token is held, and busy
+  // until the next report lands. The token's value never arrives here.
+  std::string bridge_uid_;
+  bool bridge_known_ = false;
+  bool bridge_token_set_ = false;
+  bool bridge_calibrate_enabled_ = false;
+  bool bridge_busy_ = false;
+  bool calibration_before_session_ = true;
   std::string session_id_;
   std::string session_state_;
   std::string psk_state_;

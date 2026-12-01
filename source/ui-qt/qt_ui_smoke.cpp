@@ -5,8 +5,10 @@
 // this environment can give. CTest supplies QT_QPA_PLATFORM=offscreen.
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -225,16 +227,38 @@ struct patch_sink
       }
       for (const core::leg_weight& leg : *patch.uplinks) {
         bool found = false;
-        for (core::leg_weight& current : *model.uplinks) {
-          if (current.name == leg.name) {
-            current.fixed_weight = leg.fixed_weight;
-            found = true;
+        for (auto it = model.uplinks->begin(); it != model.uplinks->end();) {
+          if (it->name != leg.name) {
+            ++it;
+            continue;
+          }
+          found = true;
+          if (leg.fixed_weight.has_value()) {
+            it->fixed_weight = leg.fixed_weight;
+            ++it;
+          } else {
+            it = model.uplinks->erase(it);  // a name alone removes the leg
           }
         }
-        if (!found) {
+        if (!found && leg.fixed_weight.has_value()) {
           model.uplinks->push_back(leg);
         }
       }
+    }
+    if (patch.encrypt_wan_leg) {
+      model.encrypt_wan_leg = patch.encrypt_wan_leg;
+    }
+    if (patch.bridge_address) {
+      model.bridge_address = patch.bridge_address;
+    }
+    if (patch.bridge_listen_url) {
+      model.bridge_listen_url = patch.bridge_listen_url;
+    }
+    if (patch.bridge_forward_to) {
+      model.bridge_forward_to = patch.bridge_forward_to;
+    }
+    if (patch.bridge_interface) {
+      model.bridge_interface = patch.bridge_interface;
     }
   }
 
@@ -294,9 +318,39 @@ int main()
                ++end_sessions;
                return true;
              });
+  int bridge_finds = 0;
+  int bridge_claims = 0;
+  int bridge_applies = 0;
+  int bridge_calibrates = 0;
+  table.bind(core::verb::bridge_find,
+             [&bridge_finds](const std::string&)
+             {
+               ++bridge_finds;
+               return true;
+             });
+  table.bind(core::verb::bridge_claim,
+             [&bridge_claims](const std::string&)
+             {
+               ++bridge_claims;
+               return true;
+             });
+  table.bind(core::verb::bridge_apply,
+             [&bridge_applies](const std::string&)
+             {
+               ++bridge_applies;
+               return true;
+             });
+  table.bind(core::verb::bridge_calibrate,
+             [&bridge_calibrates](const std::string&)
+             {
+               ++bridge_calibrates;
+               return true;
+             });
 
-  // Exactly main's call: one table, one factory.
-  std::unique_ptr<ui_interface> ui = make_ui(table, [] {});
+  // Exactly main's call: one table, one factory, and the callback as supplied.
+  int measures = 0;
+  std::unique_ptr<ui_interface> ui =
+      make_ui(table, [&measures] { ++measures; });
   sink.ui = ui.get();
   ui->init_ui();
   // main shows the window before the loop; without it there is no top-level
@@ -317,6 +371,11 @@ int main()
   config.backplane_url = std::string("https://backplane.test");
   config.encoder_name = std::string("enc-01");
   config.mpegts_alignment = 3;
+  config.encrypt_wan_leg = true;
+  config.bridge_address = std::string("10.9.0.2");
+  config.bridge_listen_url = std::string("rist://0.0.0.0:6000");
+  config.bridge_forward_to = std::string("rist://10.9.0.1:6000");
+  config.bridge_interface = std::string("eth1");
   config.uplinks.emplace();
   config.uplinks->push_back({"wan-1", 120});
   config.uplinks->push_back({"wan-2", 80});
@@ -676,6 +735,148 @@ int main()
             && *name_patch->encoder_name == "enc-02",
         "the encoder name patch carried more than its one field");
 
+  // -- Destination ▸ Bridge: the address, the actions, the token -------
+  auto* bridge_address_edit = control<QLineEdit>("bridgeAddress");
+  auto* bridge_listen_edit = control<QLineEdit>("bridgeListen");
+  auto* bridge_forward_edit = control<QLineEdit>("bridgeForwardTo");
+  auto* bridge_iface_edit = control<QLineEdit>("bridgeInterface");
+  auto* bridge_encrypt_box = control<QCheckBox>("bridgeEncrypt");
+  auto* bridge_find_button = control<QPushButton>("bridgeFind");
+  auto* bridge_claim_button = control<QPushButton>("bridgeClaim");
+  auto* bridge_apply_button = control<QPushButton>("bridgeApply");
+  auto* bridge_calibrate_button = control<QPushButton>("bridgeCalibrate");
+  auto* bridge_state_line = control<QLabel>("bridgeState");
+  auto* bridge_token_line = control<QLabel>("bridgeToken");
+  auto* calibration_tile = control<QLabel>("tileCalibration");
+
+  check(bridge_address_edit != nullptr && bridge_listen_edit != nullptr
+            && bridge_forward_edit != nullptr && bridge_iface_edit != nullptr
+            && bridge_encrypt_box != nullptr && bridge_find_button != nullptr
+            && bridge_claim_button != nullptr && bridge_apply_button != nullptr
+            && bridge_calibrate_button != nullptr
+            && bridge_state_line != nullptr && bridge_token_line != nullptr
+            && calibration_tile != nullptr,
+        "the bridge panel is missing a control");
+  check(bridge_address_edit->text() == QStringLiteral("10.9.0.2"),
+        "the bridge address did not take set_config");
+  check(bridge_listen_edit->text() == QStringLiteral("rist://0.0.0.0:6000")
+            && bridge_forward_edit->text()
+                == QStringLiteral("rist://10.9.0.1:6000")
+            && bridge_iface_edit->text() == QStringLiteral("eth1"),
+        "a bridge link field did not take set_config");
+  check(bridge_encrypt_box->isChecked(),
+        "the WAN encryption checkbox did not take set_config");
+  check(bridge_token_line->text() == QStringLiteral("no token"),
+        "the pair token line did not start at no token");
+  check(calibration_tile->text() == QStringLiteral("no calibration"),
+        "the calibration tile did not start empty");
+
+  // Nothing found yet: Find is the only live action, and the rest say why.
+  check(bridge_find_button->isEnabled() && !bridge_claim_button->isEnabled()
+            && !bridge_apply_button->isEnabled(),
+        "the bridge actions did not follow a bridge that was never found");
+  check(!bridge_claim_button->toolTip().isEmpty()
+            && !bridge_apply_button->toolTip().isEmpty(),
+        "a disabled bridge action did not say why");
+
+  // -- one bridge address edit, one patch ------------------------------
+  sink.calls = 0;
+  sink.last.clear();
+  bridge_address_edit->setText(QStringLiteral("bridge.lan.test"));
+  bridge_address_edit->editingFinished();
+  const std::optional<core::config_patch> bridge_patch =
+      core::config_patch_from_json(sink.last);
+  check(sink.calls == 1,
+        "the bridge address edit did not dispatch exactly one patch");
+  check(bridge_patch.has_value()
+            && core::config_patch_field_count(*bridge_patch) == 1
+            && bridge_patch->bridge_address.has_value()
+            && *bridge_patch->bridge_address == "bridge.lan.test",
+        "the bridge address patch carried more than its one field");
+
+  // -- Find goes down on dispatch and comes back on the next report ----
+  bridge_find_button->click();
+  QCoreApplication::processEvents();
+  check(bridge_finds == 1, "Find did not dispatch its verb");
+  check(!bridge_find_button->isEnabled(),
+        "Find stayed enabled while its request was in flight");
+  ui->set_bridge_message("Looking for a bridge...", false);
+  QCoreApplication::processEvents();
+  check(bridge_find_button->isEnabled(),
+        "Find did not come back when the next report arrived");
+
+  // -- a discovered bridge allows Claim, not Apply ---------------------
+  ui->set_bridge_discovered(
+      "bridge-7c1e", "10.9.0.2", "bridge-7c1e - virgin", false);
+  QCoreApplication::processEvents();
+  check(bridge_claim_button->isEnabled() && !bridge_apply_button->isEnabled(),
+        "a found bridge did not leave Claim as the next action");
+  check(!bridge_apply_button->toolTip().isEmpty(),
+        "Apply did not say why it was still shut");
+  check(bridge_state_line->text().contains(QStringLiteral("virgin")),
+        "the bridge state line did not take the report");
+  check(bridge_address_edit->text() == QStringLiteral("10.9.0.2"),
+        "the discovered address did not reach the field");
+
+  bridge_claim_button->click();
+  QCoreApplication::processEvents();
+  check(bridge_claims == 1, "Claim did not dispatch its verb");
+  ui->set_bridge_message("Claiming...", false);
+  QCoreApplication::processEvents();
+
+  // -- the pair token is a fact the pane holds, never a value ----------
+  const QString pair = QStringLiteral("bpt-9a4e7c2d51");
+  ui->set_bridge_token(pair.toStdString());
+  QCoreApplication::processEvents();
+  check(bridge_token_line->text() == QStringLiteral("pair token set"),
+        "the pair token line did not follow set_bridge_token");
+  check(bridge_apply_button->isEnabled() && !bridge_claim_button->isEnabled(),
+        "a held pair token did not leave Apply as the next action");
+  check(widget_mentions(pair) == 0, "the supplied pair token reached a widget");
+
+  // -- Calibrate links follows set_bridge_calibrate_enabled ------------
+  ui->set_bridge_calibrate_enabled(false);
+  QCoreApplication::processEvents();
+  check(!bridge_calibrate_button->isEnabled(),
+        "Calibrate links stayed live when the orchestrator said no");
+  check(!bridge_calibrate_button->toolTip().isEmpty(),
+        "a disabled Calibrate links did not say why");
+  ui->set_bridge_calibrate_enabled(true);
+  QCoreApplication::processEvents();
+  check(bridge_calibrate_button->isEnabled(),
+        "Calibrate links stayed shut when the orchestrator said yes");
+  check(bridge_calibrate_button->toolTip().isEmpty(),
+        "an enabled Calibrate links still carried a reason");
+
+  // -- the calibration tile carries the verdict ------------------------
+  ui->set_bridge_calibration("carries 6000 + 12% overhead", false);
+  QCoreApplication::processEvents();
+  check(calibration_tile->text().startsWith(
+            QStringLiteral("carries 6000 + 12% overhead")),
+        "the calibration tile did not take the verdict");
+  check(
+      calibration_tile->text().contains(QStringLiteral("before this session")),
+      "the tile did not say the verdict predates the session");
+  ui->set_bridge_calibration("", false);
+  QCoreApplication::processEvents();
+  check(calibration_tile->text() == QStringLiteral("no calibration"),
+        "an empty verdict did not read as no calibration");
+
+  // -- the link fields and Encrypt are refused while not idle ----------
+  ui->set_status(streaming);
+  QCoreApplication::processEvents();
+  check(!bridge_listen_edit->isEnabled() && !bridge_forward_edit->isEnabled()
+            && !bridge_iface_edit->isEnabled()
+            && !bridge_encrypt_box->isEnabled(),
+        "a bridge link field stayed live while streaming");
+  check(!bridge_listen_edit->toolTip().isEmpty(),
+        "a refused link field did not say why");
+  ui->set_status(idle);
+  QCoreApplication::processEvents();
+  check(bridge_listen_edit->isEnabled() && bridge_iface_edit->isEnabled()
+            && bridge_encrypt_box->isEnabled(),
+        "the bridge link fields did not come back when idle");
+
   // -- a bridged session has no bond rows -----------------------------
   core::status_snapshot bridged = idle;
   bridged.bridge_present = true;
@@ -687,6 +888,23 @@ int main()
   check(bridge_chip != nullptr && !bridge_chip->isHidden()
             && bridge_chip->text() == QStringLiteral("bridge present"),
         "the bridge chip did not follow bridge_present");
+
+  // The second door to the same rule: the picker refuses, and says why.
+  auto* uplinks_dialog = window() == nullptr
+      ? nullptr
+      : window()->findChild<QDialog*>(QStringLiteral("uplinksDialog"));
+  check(uplinks_dialog == nullptr, "a dialog outlived the last test");
+  ui->edit_uplinks();
+  QCoreApplication::processEvents();
+  auto* refused_ui = window() == nullptr
+      ? nullptr
+      : window()->findChild<QDialog*>(QStringLiteral("uplinksDialog"));
+  check(refused_ui == nullptr || !refused_ui->isVisible(),
+        "the uplinks dialog opened in a bridged session");
+  auto* status_line = control<QLabel>("statusMessage");
+  check(status_line != nullptr
+            && status_line->text().contains(QStringLiteral("router")),
+        "a refused uplinks dialog did not say why");
 
   bridged.bridge_present = false;
   ui->set_status(bridged);
@@ -715,6 +933,130 @@ int main()
             && (*weight->uplinks)[0].name == "wan-1"
             && (*weight->uplinks)[0].fixed_weight == 90,
         "the bond weight patch carried more than its one leg");
+
+  // -- the uplinks dialog: legs, add, remove, and Measure all ----------
+  ui->set_adapter_roster(
+      {{"wan-1", "10.0.0.11"}, {"wan-2", "10.0.0.12"}, {"wan-3", "10.0.0.13"}});
+  QCoreApplication::processEvents();
+  ui->edit_uplinks();
+  QCoreApplication::processEvents();
+  auto* picker = window() == nullptr
+      ? nullptr
+      : window()->findChild<QDialog*>(QStringLiteral("uplinksDialog"));
+  check(picker != nullptr && picker->isVisible(),
+        "the uplinks dialog did not open in an unbridged session");
+
+  const QList<QLineEdit*> leg_weights = picker == nullptr
+      ? QList<QLineEdit*> {}
+      : picker->findChildren<QLineEdit*>(QStringLiteral("uplinkWeight"));
+  check(leg_weights.size() == 2, "the dialog did not list the configured legs");
+
+  // One leg's weight travels as one leg in one patch.
+  QLineEdit* wan2_weight = nullptr;
+  for (QLineEdit* edit : leg_weights) {
+    if (edit->property("leg").toString() == QStringLiteral("wan-2")) {
+      wan2_weight = edit;
+    }
+  }
+  check(wan2_weight != nullptr && wan2_weight->text() == QStringLiteral("80"),
+        "the dialog did not show a leg's weight");
+  sink.calls = 0;
+  sink.last.clear();
+  if (wan2_weight != nullptr) {
+    wan2_weight->setText(QStringLiteral("70"));
+    wan2_weight->editingFinished();
+  }
+  const std::optional<core::config_patch> dialog_weight =
+      core::config_patch_from_json(sink.last);
+  check(sink.calls == 1,
+        "the dialog weight edit did not dispatch exactly one patch");
+  check(dialog_weight.has_value()
+            && core::config_patch_field_count(*dialog_weight) == 1
+            && dialog_weight->uplinks.has_value()
+            && dialog_weight->uplinks->size() == 1
+            && (*dialog_weight->uplinks)[0].name == "wan-2"
+            && (*dialog_weight->uplinks)[0].fixed_weight == 70,
+        "the dialog weight patch carried more than its one leg");
+
+  // Adding comes from the roster, through the same patch channel.
+  auto* adapter_choice = picker == nullptr
+      ? nullptr
+      : picker->findChild<QComboBox*>(QStringLiteral("uplinkAdapter"));
+  auto* add_weight = picker == nullptr
+      ? nullptr
+      : picker->findChild<QLineEdit*>(QStringLiteral("uplinkAddWeight"));
+  auto* add_button = picker == nullptr
+      ? nullptr
+      : picker->findChild<QPushButton*>(QStringLiteral("uplinkAdd"));
+  check(adapter_choice != nullptr
+            && adapter_choice->findData(QStringLiteral("wan-3")) >= 0,
+        "the dialog's add list did not come from the roster");
+  sink.calls = 0;
+  sink.last.clear();
+  if (adapter_choice != nullptr && add_weight != nullptr
+      && add_button != nullptr) {
+    adapter_choice->setCurrentIndex(
+        adapter_choice->findData(QStringLiteral("wan-3")));
+    add_weight->setText(QStringLiteral("50"));
+    add_button->click();
+  }
+  QCoreApplication::processEvents();
+  const std::optional<core::config_patch> added =
+      core::config_patch_from_json(sink.last);
+  check(sink.calls == 1, "Add did not dispatch exactly one patch");
+  check(added.has_value() && added->uplinks.has_value()
+            && added->uplinks->size() == 1
+            && (*added->uplinks)[0].name == "wan-3"
+            && (*added->uplinks)[0].fixed_weight == 50,
+        "Add did not travel as one weighted leg");
+
+  // Removing is the same channel with the weight left out.
+  QPushButton* remove_wan1 = nullptr;
+  for (QPushButton* button : picker == nullptr
+           ? QList<QPushButton*> {}
+           : picker->findChildren<QPushButton*>(QStringLiteral("uplinkRemove")))
+  {
+    if (button->property("leg").toString() == QStringLiteral("wan-1")) {
+      remove_wan1 = button;
+    }
+  }
+  check(remove_wan1 != nullptr, "the dialog has no Remove for a leg");
+  sink.calls = 0;
+  sink.last.clear();
+  if (remove_wan1 != nullptr) {
+    remove_wan1->click();
+  }
+  QCoreApplication::processEvents();
+  const std::optional<core::config_patch> removed =
+      core::config_patch_from_json(sink.last);
+  check(sink.calls == 1, "Remove did not dispatch exactly one patch");
+  check(removed.has_value() && removed->uplinks.has_value()
+            && removed->uplinks->size() == 1
+            && (*removed->uplinks)[0].name == "wan-1"
+            && !(*removed->uplinks)[0].fixed_weight.has_value(),
+        "Remove did not travel as a bare leg name");
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  const QList<QLineEdit*> after_remove = picker == nullptr
+      ? QList<QLineEdit*> {}
+      : picker->findChildren<QLineEdit*>(QStringLiteral("uplinkWeight"));
+  check(after_remove.size() == 2,
+        "the dialog rows did not follow the removed leg");
+
+  // Measure all: the dialog goes first, the supplied callback runs once.
+  auto* measure_button = picker == nullptr
+      ? nullptr
+      : picker->findChild<QPushButton*>(QStringLiteral("uplinkMeasureAll"));
+  check(measure_button != nullptr && measure_button->isEnabled(),
+        "the dialog has no live Measure all");
+  if (measure_button != nullptr) {
+    measure_button->click();
+  }
+  check(measures == 1,
+        "Measure all did not invoke the supplied callback exactly once");
+  check(picker != nullptr && !picker->isVisible(),
+        "the dialog was still open while measuring");
+  QCoreApplication::processEvents();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 
   // -- the rest of the window, as before ------------------------------
   ui->set_encode_state("Streaming", false);
