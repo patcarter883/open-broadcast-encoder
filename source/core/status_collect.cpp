@@ -33,7 +33,7 @@ auto clamped_int(double v) -> int
     return 0;
   }
   constexpr double kMax = static_cast<double>(std::numeric_limits<int>::max());
-  return static_cast<int>(std::lround(std::clamp(v, 0.0, kMax)));
+  return static_cast<int>(std::clamp(v, 0.0, kMax));
 }
 
 // librist's sender_peer.bandwidth is bits per second.
@@ -89,29 +89,38 @@ status_snapshot collect_status(const cumulative_stats& stats,
 
   const auto& rows = stats.peers.peers();
   const bool bonded = rows.size() > 1;
-  double bond_kbps = 0.0;
+  std::uint64_t bond_bps = 0;
   snap.peers.reserve(rows.size());
   for (const peer_stats::entry& entry : rows) {
     peer_row row;
     row.peer = entry.label;
     row.leg = bonded ? entry.label : std::string {};
     row.mbps = to_mbps(entry.bandwidth);
-    row.quality_pct = static_cast<int>(std::lround(clamp_pct(entry.quality)));
+    row.bandwidth_kbps = to_kbps(static_cast<double>(entry.bandwidth));
+    row.quality_pct = static_cast<int>(clamp_pct(entry.quality));
     row.rtt_ms = static_cast<int>(entry.rtt_ms);
     row.retransmit_pct = retransmit_pct(entry.retransmitted, entry.sent);
-    bond_kbps += static_cast<double>(entry.bandwidth) / 1000.0;
+    row.sent = entry.sent;
+    row.retransmitted = entry.retransmitted;
+    const std::uint64_t room =
+        std::numeric_limits<std::uint64_t>::max() - bond_bps;
+    bond_bps += entry.bandwidth > room ? room : entry.bandwidth;
     snap.peers.push_back(std::move(row));
   }
 
   const peer_stats::aggregate total = stats.peers.total();
-  snap.quality_pct = static_cast<int>(std::lround(clamp_pct(total.quality)));
+  snap.quality_pct = static_cast<int>(clamp_pct(total.quality));
   snap.rtt_ms = static_cast<int>(total.rtt_ms);
   snap.rtt_avg_ms = snap.rtt_ms;
-  snap.bandwidth_kbps = clamped_int(bond_kbps);
+  snap.bandwidth_kbps = clamped_int(static_cast<double>(bond_bps) / 1000.0);
   snap.bandwidth_avg_kbps = to_kbps(static_cast<double>(stats.bandwidth_avg));
-  snap.packets = stats.total_packets_sum;
+  snap.packets = total.sent;
+  snap.packets_sum = stats.total_packets_sum;
+  snap.retransmitted = total.retransmitted;
+  snap.retransmitted_sum = stats.retransmitted_packets_sum;
   snap.retransmit_pct =
       retransmit_pct(stats.retransmitted_packets_sum, stats.total_packets_sum);
+  snap.encode_kbps_avg = stats.encode_bitrate_avg;
   snap.wan_quality = stats.wan_quality;
   snap.wan_rtt_ms = stats.wan_rtt;
 

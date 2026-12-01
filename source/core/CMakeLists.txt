@@ -16,6 +16,8 @@ target_sources(status_lib ${warning_guard}
     status.cpp
     status_collect.h
     status_collect.cpp
+    status_panes.h
+    status_panes.cpp
 )
 
 target_include_directories(status_lib PUBLIC

@@ -364,7 +364,11 @@ void qt_user_interface::set_status(const core::status_snapshot& status)
   std::vector<std::string> legs;
   legs.reserve(status.peers.size());
   for (const core::peer_row& peer : status.peers) {
-    legs.push_back(peer.leg.empty() ? peer.peer : peer.peer + " · " + peer.leg);
+    std::string leg =
+        peer.leg.empty() ? peer.peer : peer.peer + " · " + peer.leg;
+    leg += " · " + std::to_string(peer.sent) + " pkt · "
+        + std::to_string(peer.retransmitted) + " retx";
+    legs.push_back(std::move(leg));
   }
   set_link_peers(legs);
 
@@ -378,9 +382,9 @@ void qt_user_interface::set_status(const core::status_snapshot& status)
         tile_quality_->setText(QStringLiteral("%1 %").arg(sample.quality_pct));
         tile_rtt_->setText(QStringLiteral("%1 ms").arg(sample.rtt_ms));
         tile_packets_->setText(
-            QString::number(static_cast<qulonglong>(sample.packets)));
+            QString::number(static_cast<qulonglong>(sample.packets_sum)));
         tile_retransmit_->setText(
-            QStringLiteral("%1 %").arg(sample.retransmit_pct, 0, 'f', 2));
+            QString::number(static_cast<qulonglong>(sample.retransmitted_sum)));
       },
       Qt::QueuedConnection);
 }

@@ -42,9 +42,12 @@ nlohmann::ordered_json peer_to_json(const peer_row& p)
       {"peer", p.peer},
       {"leg", p.leg},
       {"mbps", p.mbps},
+      {"bandwidth_kbps", p.bandwidth_kbps},
       {"quality_pct", p.quality_pct},
       {"rtt_ms", p.rtt_ms},
       {"retransmit_pct", finite_or_zero(p.retransmit_pct)},
+      {"sent", p.sent},
+      {"retransmitted", p.retransmitted},
   };
 }
 
@@ -79,6 +82,7 @@ std::string to_json(const status_snapshot& s)
 
   j["encode_kbps_target"] = s.encode_kbps_target;
   j["encode_kbps_running"] = s.encode_kbps_running;
+  j["encode_kbps_avg"] = s.encode_kbps_avg;
   j["rate_owner"] = s.rate_owner;
   // null, never omitted, when nothing has been decided.
   j["last_decision"] = s.last_decision ? decision_to_json(*s.last_decision)
@@ -90,6 +94,9 @@ std::string to_json(const status_snapshot& s)
   j["quality_pct"] = s.quality_pct;
   j["retransmit_pct"] = finite_or_zero(s.retransmit_pct);
   j["packets"] = s.packets;
+  j["packets_sum"] = s.packets_sum;
+  j["retransmitted"] = s.retransmitted;
+  j["retransmitted_sum"] = s.retransmitted_sum;
   j["rtt_ms"] = s.rtt_ms;
   j["rtt_avg_ms"] = s.rtt_avg_ms;
   j["wan_quality"] = s.wan_quality;

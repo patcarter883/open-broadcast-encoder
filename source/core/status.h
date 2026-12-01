@@ -25,9 +25,12 @@ struct peer_row
   std::string peer;  // "10.9.0.14:5000"
   std::string leg;  // "wan-1"; empty when the bond has a single implicit leg
   int mbps = 0;
+  int bandwidth_kbps = 0;
   int quality_pct = 0;
   int rtt_ms = 0;
   double retransmit_pct = 0.0;
+  std::uint64_t sent = 0;
+  std::uint64_t retransmitted = 0;
 };
 
 struct abr_decision
@@ -56,6 +59,7 @@ struct status_snapshot
 
   int encode_kbps_target = 0;
   int encode_kbps_running = 0;
+  int encode_kbps_avg = 0;
   std::string rate_owner;  // "local" | "remote_oob"
   std::optional<abr_decision> last_decision;
   int uplink_headroom_kbps = 0;
@@ -65,6 +69,9 @@ struct status_snapshot
   int quality_pct = 0;
   double retransmit_pct = 0.0;
   std::uint64_t packets = 0;
+  std::uint64_t packets_sum = 0;
+  std::uint64_t retransmitted = 0;
+  std::uint64_t retransmitted_sum = 0;
   int rtt_ms = 0;
   int rtt_avg_ms = 0;
   int wan_quality = 0;

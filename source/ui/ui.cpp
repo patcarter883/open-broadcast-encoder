@@ -27,6 +27,7 @@
 #include <stdint.h>
 
 #include "FL/fl_callback_macros.H"
+#include "core/status_panes.h"
 #include "lib/ndi_options.h"
 #include "net/adapters.h"
 #include "version.h"
@@ -388,35 +389,19 @@ void user_interface::set_link_peers(const std::vector<std::string>& rows)
 
 void user_interface::set_status(const core::status_snapshot& status)
 {
-  bandwidth_output->value(std::to_string(status.bandwidth_kbps).c_str());
-  link_quality_output->value(std::to_string(status.quality_pct).c_str());
-  total_packets_output->value(std::to_string(status.packets).c_str());
-  // The document carries retransmits as a share of the packets sent.
-  const std::string retransmit = std::format("{:.2f}%", status.retransmit_pct);
-  retransmitted_packets_output->value(retransmit.c_str());
-  rtt_output->value(std::to_string(status.rtt_ms).c_str());
-  encode_bitrate_output->value(
-      std::to_string(status.encode_kbps_target).c_str());
-  cumulative_bandwidth_output->value(
-      std::to_string(status.bandwidth_avg_kbps).c_str());
-  cumulative_encode_bitrate_output->value(
-      std::to_string(status.encode_kbps_running).c_str());
-  cumulative_retransmitted_packets_output->value(retransmit.c_str());
-  cumulative_total_packets_output->value(
-      std::to_string(status.packets).c_str());
-
-  std::vector<std::string> rows;
-  rows.reserve(status.peers.size());
-  for (const core::peer_row& peer : status.peers) {
-    std::string label = peer.peer;
-    if (label.size() < 12) {
-      label.append(12 - label.size(), ' ');
-    }
-    rows.push_back(label + "Q " + std::to_string(peer.quality_pct) + "%   "
-                   + std::to_string(peer.rtt_ms) + " ms   "
-                   + std::to_string(peer.mbps) + " Mb");
-  }
-  set_link_peers(rows);
+  const core::status_panes panes = core::panes_of(status);
+  bandwidth_output->value(panes.bandwidth_kbps.c_str());
+  link_quality_output->value(panes.quality_pct.c_str());
+  total_packets_output->value(panes.packets.c_str());
+  retransmitted_packets_output->value(panes.retransmitted.c_str());
+  rtt_output->value(panes.rtt_ms.c_str());
+  encode_bitrate_output->value(panes.encode_kbps.c_str());
+  cumulative_bandwidth_output->value(panes.bandwidth_avg_kbps.c_str());
+  cumulative_encode_bitrate_output->value(panes.encode_avg_kbps.c_str());
+  cumulative_retransmitted_packets_output->value(
+      panes.retransmitted_sum.c_str());
+  cumulative_total_packets_output->value(panes.packets_sum.c_str());
+  set_link_peers(panes.peers);
 }
 
 void user_interface::set_wan_telemetry(int quality, int rtt_ms)

@@ -37,6 +37,7 @@ const std::vector<std::string>& top_level_keys()
       "format",
       "encode_kbps_target",
       "encode_kbps_running",
+      "encode_kbps_avg",
       "rate_owner",
       "last_decision",
       "uplink_headroom_kbps",
@@ -45,6 +46,9 @@ const std::vector<std::string>& top_level_keys()
       "quality_pct",
       "retransmit_pct",
       "packets",
+      "packets_sum",
+      "retransmitted",
+      "retransmitted_sum",
       "rtt_ms",
       "rtt_avg_ms",
       "wan_quality",
@@ -65,8 +69,15 @@ const std::vector<std::string>& top_level_keys()
 
 const std::vector<std::string>& peer_keys()
 {
-  static const std::vector<std::string> keys = {
-      "peer", "leg", "mbps", "quality_pct", "rtt_ms", "retransmit_pct"};
+  static const std::vector<std::string> keys = {"peer",
+                                                "leg",
+                                                "mbps",
+                                                "bandwidth_kbps",
+                                                "quality_pct",
+                                                "rtt_ms",
+                                                "retransmit_pct",
+                                                "sent",
+                                                "retransmitted"};
   return keys;
 }
 
@@ -196,6 +207,7 @@ TEST_CASE("The document's keys are exactly the contract", "[seam][status]")
   full.format = "NV12 8-bit · BT.709 limited";
   full.encode_kbps_target = 6000;
   full.encode_kbps_running = 5920;
+  full.encode_kbps_avg = 5880;
   full.rate_owner = "remote_oob";
   full.last_decision = core::abr_decision {};
   full.uplink_headroom_kbps = 5420;
@@ -204,6 +216,9 @@ TEST_CASE("The document's keys are exactly the contract", "[seam][status]")
   full.quality_pct = 98;
   full.retransmit_pct = 0.42;
   full.packets = 12400000;
+  full.packets_sum = 124000000;
+  full.retransmitted = 4200;
+  full.retransmitted_sum = 42000;
   full.rtt_ms = 84;
   full.rtt_avg_ms = 84;
   full.wan_quality = 3;

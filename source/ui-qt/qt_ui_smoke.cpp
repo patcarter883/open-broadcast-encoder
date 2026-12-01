@@ -73,8 +73,11 @@ int main()
   status.quality_pct = 98;
   status.rtt_ms = 84;
   status.packets = 41231;
+  status.packets_sum = 41231;
   status.retransmit_pct = 0.03;
-  status.peers.push_back({"10.0.0.2:5000", "wan-1", 5, 98, 84, 0.03});
+  status.retransmitted_sum = 3;
+  status.peers.push_back(
+      {"10.0.0.2:5000", "wan-1", 5, 5000, 98, 84, 0.03, 41231, 3});
   ui.set_status(status);
   ui.transport_log_append("transport line one");
   ui.encode_log_append("encode line two");
@@ -103,7 +106,7 @@ int main()
   check(shows("98 %"), "the quality tile did not take the snapshot");
   check(shows("84 ms"), "the rtt tile did not take the snapshot");
   check(shows("41231"), "the packets tile did not take the snapshot");
-  check(shows("0.03 %"), "the retransmit tile did not take the snapshot");
+  check(shows("3"), "the retransmit tile did not take the snapshot");
 
   std::printf("qt_ui_smoke: %s (%d posted, loop exit %d)\n",
               failures == 0 ? "all assertions passed" : "failed",

@@ -68,6 +68,7 @@ TEST_CASE("two bonded legs become two rows and a summed bond",
   stats.total_packets_sum = 3000;
   stats.retransmitted_packets_sum = 70;
   stats.current_bitrate = 5920;
+  stats.encode_bitrate_avg = 5880;
   stats.wan_quality = 3;
   stats.wan_rtt = 91;
 
@@ -88,18 +89,22 @@ TEST_CASE("two bonded legs become two rows and a summed bond",
   CHECK(snap.peers[1].peer == "wan-2");
   CHECK(snap.peers[1].leg == "wan-2");
   CHECK(snap.peers[1].mbps == 4);
-  CHECK(snap.peers[1].quality_pct == 79);
+  CHECK(snap.peers[1].quality_pct == 78);
   CHECK(snap.peers[1].rtt_ms == 120);
   CHECK(snap.peers[1].retransmit_pct == Catch::Approx(3.0));
 
-  CHECK(snap.quality_pct == 79);
+  CHECK(snap.quality_pct == 78);
   CHECK(snap.rtt_ms == 120);
   CHECK(snap.rtt_avg_ms == snap.rtt_ms);
   CHECK(snap.bandwidth_kbps == 12000);
   CHECK(snap.bandwidth_avg_kbps == 12000);
   CHECK(snap.packets == 3000);
+  CHECK(snap.packets_sum == 3000);
+  CHECK(snap.retransmitted == 70);
+  CHECK(snap.retransmitted_sum == 70);
   CHECK(snap.retransmit_pct == Catch::Approx(2.3333333));
   CHECK(snap.encode_kbps_running == 5920);
+  CHECK(snap.encode_kbps_avg == 5880);
   CHECK(snap.wan_quality == 3);
   CHECK(snap.wan_rtt_ms == 91);
 }
@@ -173,6 +178,24 @@ TEST_CASE("a quality sample outside 0-100 is clamped, not displayed",
   CHECK(snap.quality_pct == 0);
 }
 
+TEST_CASE("bandwidth and quality truncate as the panes always did",
+          "[status_collect]")
+{
+  cumulative_stats stats;
+  add_peer(stats, 1, "wan-1", 99.9, 40, 12999, 1000, 10);
+  stats.bandwidth_avg = 12999;
+
+  const core::status_snapshot snap =
+      core::collect_status(stats, core::collect_context {});
+
+  REQUIRE(snap.peers.size() == 1);
+  CHECK(snap.peers[0].quality_pct == 99);
+  CHECK(snap.quality_pct == 99);
+  CHECK(snap.peers[0].bandwidth_kbps == 12);
+  CHECK(snap.bandwidth_kbps == 12);
+  CHECK(snap.bandwidth_avg_kbps == 12);
+}
+
 TEST_CASE("a full 100 quality survives the clamp", "[status_collect]")
 {
   cumulative_stats stats;
@@ -197,8 +220,8 @@ TEST_CASE("packets above INT_MAX survive as 64-bit", "[status_collect]")
   const core::status_snapshot snap =
       core::collect_status(stats, core::collect_context {});
 
-  CHECK(snap.packets == 3'000'000'000);
-  CHECK(snap.packets
+  CHECK(snap.packets_sum == 3'000'000'000);
+  CHECK(snap.packets_sum
         > static_cast<std::uint64_t>(std::numeric_limits<int>::max()));
 }
 
@@ -238,6 +261,8 @@ TEST_CASE("three legs: the aggregate names the worst leg and never flatters it",
   CHECK(snap.rtt_ms == 210);
   CHECK(snap.bandwidth_kbps == 14000);
   CHECK(snap.packets == 3500);
+  CHECK(snap.packets_sum == 3500);
+  CHECK(snap.retransmitted == 180);
   CHECK(snap.retransmit_pct == Catch::Approx(180.0 / 35.0));
   CHECK(snap.retransmit_pct <= snap.peers[2].retransmit_pct);
   CHECK(snap.quality_pct == snap.peers[1].quality_pct);

@@ -606,6 +606,15 @@ target_link_libraries(status_collect_test PRIVATE Catch2::Catch2WithMain status_
 
 catch_discover_tests(status_collect_test)
 
+# The acceptance for widening the document: old formatting vs the new path, on
+# 400 randomised samples, pane by pane and leg row by leg row.
+add_executable(status_parity_test source/status_parity_test.cpp)
+target_include_directories(status_parity_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(status_parity_test PRIVATE cxx_std_20)
+target_link_libraries(status_parity_test PRIVATE Catch2::Catch2WithMain status_lib)
+
+catch_discover_tests(status_parity_test)
+
 
 # The control API: a real socket, so the routes, bearer and token file are pinned.
 add_executable(api_test source/api_test.cpp)
