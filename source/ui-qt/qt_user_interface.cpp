@@ -8,6 +8,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QFile>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -231,10 +232,29 @@ void qt_user_interface::build_shell()
   subtitle->setObjectName(QStringLiteral("subtitle"));
   state_chip_ = new QLabel(QStringLiteral("Idle"), content);
   state_chip_->setObjectName(QStringLiteral("stateChip"));
+  action_start_ = new QPushButton(QStringLiteral("Start"), content);
+  action_start_->setObjectName(QStringLiteral("actionStart"));
+  action_start_->setProperty("action", QStringLiteral("primary"));
+  action_start_->setCursor(Qt::PointingHandCursor);
+  action_stop_ = new QPushButton(QStringLiteral("Stop"), content);
+  action_stop_->setObjectName(QStringLiteral("actionStop"));
+  action_stop_->setProperty("action", QStringLiteral("stop"));
+  action_stop_->setCursor(Qt::PointingHandCursor);
+  QObject::connect(action_start_,
+                   &QPushButton::clicked,
+                   window_.get(),
+                   [this] { dispatch_action(core::verb::start); });
+  QObject::connect(action_stop_,
+                   &QPushButton::clicked,
+                   window_.get(),
+                   [this] { dispatch_action(core::verb::stop); });
   header->addWidget(title);
   header->addWidget(subtitle);
   header->addStretch(1);
+  header->addWidget(action_start_);
+  header->addWidget(action_stop_);
   header->addWidget(state_chip_);
+  apply_action_state(state_);
   body->addLayout(header);
 
   auto* tabs = new QTabBar(content);
@@ -282,6 +302,8 @@ void qt_user_interface::build_shell()
   peers_->setSelectionMode(QAbstractItemView::NoSelection);
   peers_->setFocusPolicy(Qt::NoFocus);
   peers_->setShowGrid(false);
+  // One column: stretch, so the empty-state hint is never elided.
+  peers_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
   status_body->addWidget(peers_, 1);
 
   auto* log_strip = new QWidget(status_page);
@@ -1320,6 +1342,7 @@ void qt_user_interface::set_status(const core::status_snapshot& status)
             QString::number(static_cast<qulonglong>(sample.retransmitted_sum)));
         // The status document is the only place the session state is read.
         session_idle_ = sample.state == core::link_state::idle;
+        state_ = sample.state;
         rate_owner_ = sample.rate_owner;
         destination_from_backplane_ = sample.destination_from_backplane;
         session_id_ = sample.session_id;
@@ -1328,6 +1351,7 @@ void qt_user_interface::set_status(const core::status_snapshot& status)
         encoder_name_ = sample.encoder_name;
         const bool was_bridged = bridge_present_;
         bridge_present_ = sample.bridge_present;
+        apply_action_state(state_);
         apply_lock_state();
         apply_destination_state();
         if (was_bridged != bridge_present_) {
@@ -1350,11 +1374,14 @@ void qt_user_interface::set_link_peers(const std::vector<std::string>& rows)
         peers_->clearSpans();
         if (legs.empty()) {
           peers_->setRowCount(1);
-          peers_->setItem(
-              0,
-              0,
-              new QTableWidgetItem(QStringLiteral("No legs reported yet.")));
+          auto* hint =
+              new QTableWidgetItem(QStringLiteral("No legs reported yet."));
+          peers_->setItem(0, 0, hint);
           peers_->setSpan(0, 0, 1, peers_->columnCount());
+          // Narrower than this and the table scrolls instead of eliding.
+          const QFontMetrics metrics(peers_->font());
+          peers_->horizontalHeader()->setMinimumSectionSize(
+              metrics.horizontalAdvance(hint->text()) + 24);
           return;
         }
         peers_->setRowCount(static_cast<int>(legs.size()));
@@ -1621,6 +1648,57 @@ void qt_user_interface::dispatch_bridge(core::verb id)
     bridge_busy_ = false;
     apply_bridge_state();
   }
+}
+
+// The state document's word alone decides these two; a click does not.
+void qt_user_interface::apply_action_state(core::link_state state)
+{
+  if (action_start_ == nullptr || action_stop_ == nullptr) {
+    return;
+  }
+  auto allow = [](QPushButton* button, bool on, const QString& why)
+  {
+    button->setEnabled(on);
+    button->setToolTip(on ? QString() : why);
+  };
+  switch (state) {
+    case core::link_state::idle:
+      allow(action_start_, true, QString());
+      allow(action_stop_, false, QStringLiteral("Nothing is running."));
+      break;
+    case core::link_state::starting:
+      allow(action_start_, false, QStringLiteral("Starting…"));
+      // A start in flight can be abandoned: the session permits a stop.
+      action_stop_->setEnabled(true);
+      action_stop_->setToolTip(QStringLiteral("Cancel the start."));
+      break;
+    case core::link_state::streaming:
+      allow(action_start_, false, QStringLiteral("Already streaming."));
+      allow(action_stop_, true, QString());
+      break;
+    case core::link_state::failed:
+      allow(action_start_, true, QString());
+      allow(action_stop_, false, QStringLiteral("Nothing is running."));
+      break;
+  }
+}
+
+// A refused dispatch says why; the buttons stay as the state has them.
+void qt_user_interface::dispatch_action(core::verb id)
+{
+  if (commands_ == nullptr) {
+    return;
+  }
+  const bool accepted = commands_->dispatch({id, {}});
+  if (!accepted && status_message_ != nullptr) {
+    status_message_->setText(
+        id == core::verb::start
+            ? QStringLiteral("Start refused: the session did not take the "
+                             "command.")
+            : QStringLiteral("Stop refused: the session did not take the "
+                             "command."));
+  }
+  apply_action_state(state_);
 }
 
 void qt_user_interface::set_upload_calibration(const std::string&, bool) {}

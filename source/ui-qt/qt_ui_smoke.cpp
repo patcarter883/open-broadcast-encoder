@@ -10,6 +10,8 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QEvent>
+#include <QFontMetrics>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -340,6 +342,22 @@ int main()
                ++bridge_calibrates;
                return true;
              });
+  // The session's own two verbs: counted, and refusable on demand.
+  int starts = 0;
+  int stops = 0;
+  bool refuse_start = false;
+  table.bind(core::verb::start,
+             [&starts, &refuse_start](const std::string&)
+             {
+               ++starts;
+               return !refuse_start;
+             });
+  table.bind(core::verb::stop,
+             [&stops](const std::string&)
+             {
+               ++stops;
+               return true;
+             });
 
   // Exactly main's call: one table, one factory, and the callback as supplied.
   int measures = 0;
@@ -471,6 +489,134 @@ int main()
         "the fixed fields did not come back when idle");
   check(codec->toolTip().isEmpty(),
         "an enabled control still carried a reason");
+
+  // -- the header's actions follow the state document, never the click --
+  auto* action_start = control<QPushButton>("actionStart");
+  auto* action_stop = control<QPushButton>("actionStop");
+  auto* operator_line = control<QLabel>("statusMessage");
+  check(action_start != nullptr && action_stop != nullptr
+            && operator_line != nullptr,
+        "the header has no Start and Stop control");
+
+  auto set_state = [&](core::link_state state)
+  {
+    core::status_snapshot sample = idle;
+    sample.state = state;
+    ui->set_status(sample);
+    QCoreApplication::processEvents();
+  };
+
+  // Ten assertions: five states, both buttons each.
+  struct matrix_row
+  {
+    core::link_state state;
+    bool start;
+    bool stop;
+    const char* name;
+  };
+  const matrix_row matrix[] = {
+      {core::link_state::idle, true, false, "idle"},
+      {core::link_state::starting, false, true, "starting"},
+      {core::link_state::streaming, false, true, "streaming"},
+      // A stop in flight arrives as streaming: main drains on the wire.
+      {core::link_state::streaming, false, true, "stopping"},
+      {core::link_state::failed, true, false, "failed"},
+  };
+  for (const matrix_row& entry : matrix) {
+    set_state(entry.state);
+    const std::string name(entry.name);
+    const std::string start_what = "Start is wrong in " + name;
+    const std::string stop_what = "Stop is wrong in " + name;
+    check(action_start != nullptr && action_start->isEnabled() == entry.start,
+          start_what.c_str());
+    check(action_stop != nullptr && action_stop->isEnabled() == entry.stop,
+          stop_what.c_str());
+    // A disabled control says why; an enabled one has no excuse to give.
+    const std::string start_why = "no reason on a disabled Start in " + name;
+    const std::string stop_why = "no reason on a disabled Stop in " + name;
+    check(action_start != nullptr
+              && (entry.start || !action_start->toolTip().isEmpty()),
+          start_why.c_str());
+    check(action_stop != nullptr
+              && (entry.stop || !action_stop->toolTip().isEmpty()),
+          stop_why.c_str());
+  }
+  set_state(core::link_state::starting);
+  check(action_stop != nullptr
+            && action_stop->toolTip() == QStringLiteral("Cancel the start."),
+        "a start in flight cannot be abandoned");
+
+  // -- one click, one dispatch, and the state still decides -----------
+  set_state(core::link_state::idle);
+  starts = 0;
+  stops = 0;
+  const int patched_before = sink.calls;
+  if (action_start != nullptr) {
+    action_start->click();
+  }
+  QCoreApplication::processEvents();
+  check(starts == 1 && stops == 0,
+        "one Start click did not dispatch start exactly once");
+  check(sink.calls == patched_before, "Start also travelled as a patch");
+  check(action_start != nullptr && action_start->isEnabled()
+            && action_stop != nullptr && !action_stop->isEnabled(),
+        "a Start click moved the buttons off the state");
+
+  set_state(core::link_state::streaming);
+  starts = 0;
+  stops = 0;
+  if (action_stop != nullptr) {
+    action_stop->click();
+  }
+  QCoreApplication::processEvents();
+  check(stops == 1 && starts == 0,
+        "one Stop click did not dispatch stop exactly once");
+  check(action_stop != nullptr && action_stop->isEnabled()
+            && action_start != nullptr && !action_start->isEnabled(),
+        "a Stop click moved the buttons off the state");
+
+  // -- a refused start says why and leaves the buttons alone ----------
+  set_state(core::link_state::idle);
+  starts = 0;
+  refuse_start = true;
+  if (operator_line != nullptr) {
+    operator_line->setText(QStringLiteral("Ready"));
+  }
+  if (action_start != nullptr) {
+    action_start->click();
+  }
+  QCoreApplication::processEvents();
+  check(starts == 1, "a refused start was not attempted");
+  check(operator_line != nullptr && !operator_line->text().isEmpty()
+            && operator_line->text().contains(QStringLiteral("refused")),
+        "a refused start wrote no reason into the operator line");
+  check(action_start != nullptr && action_start->isEnabled()
+            && action_start->toolTip().isEmpty() && action_stop != nullptr
+            && !action_stop->isEnabled()
+            && action_stop->toolTip() == QStringLiteral("Nothing is running."),
+        "a refused start moved the buttons off the state");
+  refuse_start = false;
+
+  // -- the empty peers hint fits its column ---------------------------
+  core::status_snapshot no_legs = idle;
+  no_legs.peers.clear();
+  ui->set_status(no_legs);
+  QCoreApplication::processEvents();
+  auto* peers = control<QTableWidget>("peers");
+  const QTableWidgetItem* hint = peers == nullptr ? nullptr : peers->item(0, 0);
+  check(hint != nullptr
+            && hint->text() == QStringLiteral("No legs reported yet."),
+        "the empty peers row does not say so");
+  check(peers != nullptr && hint != nullptr
+            && peers->horizontalHeader()->sectionResizeMode(0)
+                == QHeaderView::Stretch,
+        "the peers column does not fill its table");
+  // The item's own sizeHint() is (-1,-1) until a delegate measures it.
+  check(peers != nullptr && hint != nullptr
+            && peers->columnWidth(0)
+                >= QFontMetrics(peers->font()).horizontalAdvance(hint->text()),
+        "the peers column elides its hint");
+  set_state(core::link_state::idle);
 
   // -- the destination pane derives its chips from the status document --
   auto* destination = control<QLineEdit>("destinationAddress");

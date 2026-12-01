@@ -128,6 +128,9 @@ private:
   void confirm_end_session();
   void apply_bridge_state();
   void dispatch_bridge(core::verb id);
+  // The header's two actions, and no rule but the state document's.
+  void apply_action_state(core::link_state state);
+  void dispatch_action(core::verb id);
   void set_bridge_state_line(const QString& text, bool is_error);
   // One field per patch, through the table; a refusal puts the widget back.
   bool dispatch_field(const core::config_patch& patch);
@@ -141,6 +144,10 @@ private:
   std::unique_ptr<QMainWindow> window_;
   QStackedWidget* pages_ = nullptr;
   QLabel* state_chip_ = nullptr;
+  QPushButton* action_start_ = nullptr;
+  QPushButton* action_stop_ = nullptr;
+  // The last state the document carried; a click never writes it.
+  core::link_state state_ = core::link_state::idle;
   QLabel* status_message_ = nullptr;
   QLabel* tile_bandwidth_ = nullptr;
   QLabel* tile_quality_ = nullptr;
