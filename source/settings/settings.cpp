@@ -115,13 +115,6 @@ const char* input_mode_str(input_mode m) noexcept
   return "none";
 }
 
-// A saved file may still name the retired ingest mode; both payloads are
-// MPEG-TS.
-std::string retired_input_mode()
-{
-  return std::string {"jpeg"} + "xs_capture";
-}
-
 bool parse_input_mode(const std::string& s, input_mode& out) noexcept
 {
   if (s == "testsrc") {
@@ -380,9 +373,10 @@ bool load(library& lib)
     if (auto m = j.find("selected_input_mode"); m != j.end() && m->is_string())
     {
       const std::string mode = m->get<std::string>();
-      if (!parse_input_mode(mode, in.selected_input_mode)
-          && mode == retired_input_mode())
-      {
+      // A mode this build no longer knows is retired: load the MPEG-TS source,
+      // which is the one every retired mode shared, rather than failing to
+      // open.
+      if (!parse_input_mode(mode, in.selected_input_mode)) {
         in.selected_input_mode = input_mode::mpegts;
       }
     }

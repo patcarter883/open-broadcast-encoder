@@ -451,9 +451,8 @@ void encode::pipeline_build_video_payloader()
 // Connect the pad-added handler for the MPEG-TS demux. Scoped to that path by
 // the named branch queues: only pipeline_build_{video,audio}_demux's default
 // case creates them, so ndi/sdp/testsrc keep their existing parse-time links.
-// Only the VIDEO queue is required: a video-only input (the JPEG XS camera
-// link) omits the audio branch entirely, so audio_queue is legitimately nullptr
-// there.
+// Only the VIDEO queue is required: an input with no audio branch omits it
+// entirely, so audio_queue is legitimately nullptr there.
 void encode::link_demux_pads()
 {
   if (this->video_queue == nullptr) {

@@ -23,11 +23,11 @@ namespace
 {
 using json = nlohmann::json;
 
-// The name the removed mode was saved under, in two pieces so this file spells
-// it nowhere.
+// Any mode this build no longer parses is retired; the name itself is
+// irrelevant.
 auto retired_mode() -> std::string
 {
-  return std::string {"jpeg"} + "xs_capture";
+  return "retired_capture";
 }
 
 // A private XDG_CONFIG_HOME for the test process, so the developer's real
