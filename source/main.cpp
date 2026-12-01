@@ -2119,6 +2119,8 @@ static void start_session()
 {
   if (g_session != nullptr) {
     g_session->start();
+    // Stats arrive a second later; publish once so the state is not stale.
+    publish_status();
   }
 }
 
@@ -2126,6 +2128,9 @@ static void stop_session()
 {
   if (g_session != nullptr) {
     g_session->stop();
+    // A stop that times out still leaves a state worth showing: publish either
+    // way, and let the state say what is true.
+    publish_status();
   }
 }
 
@@ -3148,6 +3153,10 @@ auto main(int argc, char** argv) -> int
   std::signal(SIGTERM, request_stop);
   std::signal(SIGINT, request_stop);
   ctx.ui->start_timer(250, poll_stop_requested);
+  // The document must converge without stats: a state change after the last
+  // sample (a stop that timed out, a sender that left late) is otherwise
+  // invisible to every pane.
+  ctx.ui->start_timer(1000, [] { publish_status(); });
 
   const int result = ctx.ui->run_ui();
 

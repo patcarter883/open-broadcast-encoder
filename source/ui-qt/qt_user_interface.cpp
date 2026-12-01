@@ -1298,12 +1298,11 @@ void qt_user_interface::set_encode_state(const std::string& text,
   if (state_chip_ == nullptr) {
     return;
   }
-  const QString label = QString::fromStdString(text);
   QMetaObject::invokeMethod(
       state_chip_,
-      [this, label, is_failed]
+      [this, is_failed]
       {
-        state_chip_->setText(label);
+        chip_failed_ = is_failed;
         state_chip_->setProperty("failed", is_failed);
         state_chip_->style()->unpolish(state_chip_);
         state_chip_->style()->polish(state_chip_);
@@ -1341,6 +1340,11 @@ void qt_user_interface::set_status(const core::status_snapshot& status)
         tile_retransmit_->setText(
             QString::number(static_cast<qulonglong>(sample.retransmitted_sum)));
         // The status document is the only place the session state is read.
+        state_chip_->setText(QString::fromStdString(sample.state_text));
+        state_chip_->setProperty("failed",
+                                 sample.state == core::link_state::failed);
+        state_chip_->style()->unpolish(state_chip_);
+        state_chip_->style()->polish(state_chip_);
         session_idle_ = sample.state == core::link_state::idle;
         state_ = sample.state;
         rate_owner_ = sample.rate_owner;

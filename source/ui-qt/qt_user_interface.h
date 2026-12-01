@@ -226,6 +226,7 @@ private:
   // Set while the widgets are written from the model, so no edit is inferred.
   bool loading_ = false;
   bool session_idle_ = true;
+  bool chip_failed_ = false;
   std::string rate_owner_;
   // The token's presence, never its value: set_hosted_token drops the string.
   bool hosted_token_set_ = false;
