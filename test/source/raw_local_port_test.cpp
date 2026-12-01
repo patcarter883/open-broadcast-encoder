@@ -8,7 +8,7 @@
 // one: it must fall back to the plugin's default rather than fail the start.
 //
 // Compiled against raw_local.cpp's resolver with no GStreamer pipeline, the way
-// capture_source_test pins the capture ingest's addressing decision.
+// raw_format_test pins the OBS format decision.
 
 #include <string>
 

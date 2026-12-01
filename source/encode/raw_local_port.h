@@ -3,7 +3,7 @@
 //
 // Which port the OBS raw ingest listens on. Deliberately free of GStreamer
 // types, so the decision is pinned by a test without a pipeline -- the same
-// arrangement as capture_source.h, whose port decision is tested that way.
+// arrangement as raw_format.h, whose format decision is tested that way.
 
 #pragma once
 

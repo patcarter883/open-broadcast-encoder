@@ -59,8 +59,7 @@ public:
                                  FuncPtr hosted_allocate_funcptr,
                                  FuncPtr hosted_signin_funcptr,
                                  FuncPtr hosted_signout_funcptr,
-                                 FuncPtr hosted_end_session_funcptr,
-                                 FuncPtr refresh_capture_funcptr) = 0;
+                                 FuncPtr hosted_end_session_funcptr) = 0;
   // Push persisted configs into the widgets after settings::load(). Call once,
   // on the main thread, after init_ui_callbacks() and before show().
   virtual void apply_settings(const input_config& input_c,
@@ -116,16 +115,6 @@ public:
   // part of closing the session. Presents the pair as stopped and re-evaluates
   // End Session. Safe from any thread (FLTK lock).
   virtual void set_stream_stopped() = 0;
-  // The LAN cameras found by the capture browse (MC4). Runs on the same kind of
-  // tracked background thread as the bridge actions, so it takes the FLTK lock
-  // and repopulates the picker from a worker without touching the config.
-  // `sources` is (label, address) pairs -- the operator selects by NAME, the
-  // address is what the reader binds toward. `message` reports the browse
-  // outcome (found N, or an error).
-  virtual void set_capture_sources(
-      const std::vector<std::pair<std::string, std::string>>& sources,
-      const std::string& message,
-      bool is_error) = 0;
   // Where the encoder should SEND, decided by an allocation (DT-20.1): the
   // bridge's listen URL when the portal routed through one, else the node's
   // rist_url. Takes the FLTK lock and updates the model and the widget
@@ -167,12 +156,6 @@ public:
   // present both stay usable and the line is empty. Safe from any thread (FLTK
   // lock); called once before show().
   virtual void set_ndi_available(bool available) = 0;
-  // Capture (MC4) picker callbacks, mirroring the NDI picker. The chooser
-  // writes the selected camera's ADDRESS to the model's capture_address (on the
-  // FLTK thread, from the menu item's user_data); the browse worker goes
-  // through set_capture_sources instead.
-  virtual void choose_capture_input(input_config* input_config) = 0;
-  virtual void refresh_capture(FuncPtr refresh_capture_funcptr) = 0;
   // The uplink picker (bonding). Lists this host's usable adapters, appends the
   // chosen one to output_config::uplinks, and removes the selected entry. The
   // model is written in place on the UI thread, so Save Settings persists it.

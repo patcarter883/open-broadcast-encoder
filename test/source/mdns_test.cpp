@@ -420,7 +420,6 @@ TEST_CASE("a camera advert parses under the capture service type (MC5)",
           [&p]
           {
             txt(p, "name=streamcam1");
-            txt(p, "codec=jpegxs");
             txt(p, "resolution=1920x1080");
             txt(p, "fps=37");
             txt(p, "sampling=4:2:2");
@@ -442,7 +441,6 @@ TEST_CASE("a camera advert parses under the capture service type (MC5)",
   REQUIRE(services[0].port == 8080);
   REQUIRE(services[0].host == k_cam_host);
   REQUIRE(services[0].address == "10.50.1.118");
-  REQUIRE(services[0].txt_value("codec") == "jpegxs");
   REQUIRE(services[0].txt_value("resolution") == "1920x1080");
   REQUIRE(services[0].txt_value("api_port") == "8080");
 

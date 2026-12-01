@@ -22,13 +22,12 @@ struct named
 };
 
 // The names the settings file uses, so a patch reads like the file it edits.
-constexpr std::array<named<input_mode>, 7> k_input_modes {{
+constexpr std::array<named<input_mode>, 6> k_input_modes {{
     {input_mode::testsrc, "testsrc"},
     {input_mode::mpegts, "mpegts"},
     {input_mode::sdp, "sdp"},
     {input_mode::ndi, "ndi"},
     {input_mode::raw_local, "raw_local"},
-    {input_mode::jpegxs_capture, "jpegxs_capture"},
     {input_mode::none, "none"},
 }};
 
@@ -123,12 +122,6 @@ auto read_field(std::string_view key,
   }
   if (key == "mpegts_alignment") {
     return take_int(value, out.mpegts_alignment);
-  }
-  if (key == "capture_address") {
-    return take_string(value, out.capture_address);
-  }
-  if (key == "capture_name") {
-    return take_string(value, out.capture_name);
   }
   if (key == "selected_codec") {
     return take_enum(value, k_codecs, out.selected_codec);
@@ -242,12 +235,6 @@ auto config_patch_to_json(const config_patch& patch) -> std::string
   if (patch.mpegts_alignment.has_value()) {
     out["mpegts_alignment"] = *patch.mpegts_alignment;
   }
-  if (patch.capture_address.has_value()) {
-    out["capture_address"] = *patch.capture_address;
-  }
-  if (patch.capture_name.has_value()) {
-    out["capture_name"] = *patch.capture_name;
-  }
   if (patch.selected_codec.has_value()) {
     out["selected_codec"] = name_of(k_codecs, *patch.selected_codec);
   }
@@ -309,8 +296,6 @@ auto config_patch_field_count(const config_patch& patch) -> std::size_t
   count += patch.selected_input.has_value() ? 1 : 0;
   count += patch.listen_port.has_value() ? 1 : 0;
   count += patch.mpegts_alignment.has_value() ? 1 : 0;
-  count += patch.capture_address.has_value() ? 1 : 0;
-  count += patch.capture_name.has_value() ? 1 : 0;
   count += patch.selected_codec.has_value() ? 1 : 0;
   count += patch.selected_encoder.has_value() ? 1 : 0;
   count += patch.bitrate_kbps.has_value() ? 1 : 0;

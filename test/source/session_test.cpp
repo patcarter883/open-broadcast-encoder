@@ -78,8 +78,6 @@ auto full_patch() -> core::config_patch
   p.selected_input = "10.0.0.9";
   p.listen_port = "5011";
   p.mpegts_alignment = 6;
-  p.capture_address = "10.0.0.20";
-  p.capture_name = "cam-a";
   p.selected_codec = codec::h265;
   p.selected_encoder = encoder::nvenc;
   p.bitrate_kbps = 9000;
@@ -102,8 +100,6 @@ auto fixed_field_names() -> std::vector<std::string>
           "selected_input",
           "listen_port",
           "mpegts_alignment",
-          "capture_address",
-          "capture_name",
           "selected_codec",
           "selected_encoder",
           "scaling_source",
@@ -137,8 +133,6 @@ TEST_CASE("a patch applies every field it carries and leaves the others alone")
   CHECK(lib.input_cfg.selected_input == "10.0.0.9");
   CHECK(lib.input_cfg.listen_port == "5011");
   CHECK(lib.encode_cfg.mpegts_alignment.load() == 6);
-  CHECK(lib.input_cfg.capture_address == "10.0.0.20");
-  CHECK(lib.input_cfg.capture_name == "cam-a");
   CHECK(lib.encode_cfg.selected_codec == codec::h265);
   CHECK(lib.encode_cfg.selected_encoder == encoder::nvenc);
   CHECK(lib.encode_cfg.bitrate.load() == 9000);
@@ -308,8 +302,6 @@ TEST_CASE(
                                      "selected_input",
                                      "listen_port",
                                      "mpegts_alignment",
-                                     "capture_address",
-                                     "capture_name",
                                      "selected_codec",
                                      "selected_encoder",
                                      "scaling_source",

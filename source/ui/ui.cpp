@@ -559,8 +559,7 @@ void user_interface::request_close()
 }
 
 void user_interface::choose_input_protocol(input_config* input_config,
-                                           FuncPtr refresh_ndi_funcptr,
-                                           FuncPtr refresh_capture_funcptr)
+                                           FuncPtr refresh_ndi_funcptr)
 {
   switch (
       reinterpret_cast<uintptr_t>(choice_input_protocol->mvalue()->user_data()))
@@ -639,33 +638,10 @@ void user_interface::choose_input_protocol(input_config* input_config,
       break;
     }
 
-    case 5: {
-      input_config->selected_input_mode = input_mode::jpegxs_capture;
-      Fl::lock();
-      // Shares the MPEG-TS option group's listen-port field: for a unicast
-      // camera link that field is the STREAM PORT this side receives on, and
-      // the camera node's default is 5000.
-      if (input_listen_port->value()[0] == '\0') {
-        input_listen_port->value("5000");
-      }
-      input_config->listen_port = input_listen_port->value();
-      capture_options_group->show();
-      mpegts_options_group->show();
-      sdp_options_group->hide();
-      ndi_options_group->hide();
-      layout();
-      Fl::unlock();
-      Fl::awake();
-      // Browsing blocks; run it on a tracked background thread.
-      refresh_capture_funcptr();
-      break;
-    }
-
     default: {
       input_config->selected_input_mode = input_mode::none;
       Fl::lock();
       ndi_options_group->hide();
-      capture_options_group->hide();
       sdp_options_group->hide();
       layout();
       Fl::unlock();
@@ -730,72 +706,6 @@ void user_interface::choose_ndi_input(input_config* input_config)
 {
   auto input_name = static_cast<char*>(choice_ndi_input->mvalue()->user_data());
   input_config->selected_input = input_name;
-}
-
-// ---- Capture (MC4) picker --------------------------------------------------
-// The browse runs on a tracked background thread (it blocks by design), so the
-// worker populates the picker through set_capture_sources, which takes the FLTK
-// lock. Selecting an item is a normal FLTK callback on the UI thread and writes
-// the model directly, like choose_ndi_input.
-
-void user_interface::choose_capture_input(input_config* input_config)
-{
-  if (choice_capture_input->mvalue() == nullptr) {
-    return;
-  }
-  // The item's user_data is the camera's ADDRESS (stable storage); the label is
-  // the name the operator sees. The reader needs the address; the name is kept
-  // only for the log line.
-  const auto* address =
-      static_cast<const char*>(choice_capture_input->mvalue()->user_data());
-  if (address != nullptr) {
-    input_config->capture_address = address;
-  }
-  const char* label = choice_capture_input->mvalue()->label();
-  if (label != nullptr) {
-    input_config->capture_name = label;
-  }
-}
-
-void user_interface::refresh_capture(FuncPtr refresh_capture_funcptr)
-{
-  if (refresh_capture_funcptr != nullptr) {
-    refresh_capture_funcptr();
-  }
-}
-
-void user_interface::set_capture_sources(
-    const std::vector<std::pair<std::string, std::string>>& sources,
-    const std::string& message,
-    bool is_error)
-{
-  lock();
-  // Reserve BEFORE pushing so the char* handed to the menu items (the label
-  // text and the user_data address) stay valid as the vectors grow.
-  capture_label_storage.clear();
-  capture_address_storage.clear();
-  capture_label_storage.reserve(sources.size());
-  capture_address_storage.reserve(sources.size());
-  choice_capture_input->clear();
-  for (const auto& [label, address] : sources) {
-    capture_label_storage.push_back(label);
-    capture_address_storage.push_back(address);
-  }
-  for (std::size_t i = 0; i < capture_label_storage.size(); ++i) {
-    choice_capture_input->add(capture_label_storage[i].c_str(),
-                              0,
-                              nullptr,
-                              capture_address_storage[i].data(),
-                              0);
-  }
-  if (choice_capture_input->size() > 0) {
-    choice_capture_input->value(0);
-  }
-  capture_state_output->value(message.c_str());
-  capture_state_output->textcolor(is_error ? FL_RED : FL_BLACK);
-  capture_state_output->redraw();
-  unlock();
-  Fl::awake();
 }
 
 void user_interface::input_listen_port_cb(input_config* input_config)
@@ -1225,7 +1135,6 @@ void user_interface::apply_settings(const input_config& input_c,
   mpegts_options_group->hide();
   sdp_options_group->hide();
   ndi_options_group->hide();
-  capture_options_group->hide();
   switch (input_c.selected_input_mode) {
     case input_mode::mpegts:
       input_listen_port->value(input_c.listen_port.c_str());
@@ -1252,30 +1161,6 @@ void user_interface::apply_settings(const input_config& input_c,
       // The saved device name may not be present yet; the NDI monitor
       // repopulates choice_ndi_input. The model already holds selected_input.
       ndi_options_group->show();
-      break;
-    case input_mode::jpegxs_capture:
-      input_listen_port->value(input_c.listen_port.c_str());
-      mpegts_options_group->show();
-      capture_options_group->show();
-      // Show the SAVED camera as the only item until a browse repopulates the
-      // list. The address is what the reader binds toward; the label is the
-      // saved name (or the address when no name was kept).
-      if (!input_c.capture_address.empty()) {
-        capture_label_storage.clear();
-        capture_address_storage.clear();
-        capture_label_storage.push_back(input_c.capture_name.empty()
-                                            ? input_c.capture_address
-                                            : input_c.capture_name);
-        capture_address_storage.push_back(input_c.capture_address);
-        choice_capture_input->clear();
-        choice_capture_input->add(capture_label_storage.back().c_str(),
-                                  0,
-                                  nullptr,
-                                  capture_address_storage.back().data(),
-                                  0);
-        choice_capture_input->value(0);
-        capture_state_output->value("Saved selection - press Find to refresh.");
-      }
       break;
     case input_mode::testsrc:
     case input_mode::none:
@@ -1344,16 +1229,6 @@ void user_interface::set_config(const core::config_patch& current)
   }
   if (current.listen_port.has_value()) {
     input_listen_port->value(current.listen_port->c_str());
-  }
-  if (current.capture_address.has_value()) {
-    const Fl_Menu_Item* menu = choice_capture_input->menu();
-    for (int i = 0; menu != nullptr && menu[i].text != nullptr; ++i) {
-      const auto* address = static_cast<const char*>(menu[i].user_data());
-      if (address != nullptr && *current.capture_address == address) {
-        choice_capture_input->value(i);
-        break;
-      }
-    }
   }
   if (current.selected_codec.has_value()) {
     select_choice_by_userdata(choice_codec,
@@ -1552,8 +1427,7 @@ void user_interface::init_ui_callbacks(input_config* input_c,
                                        FuncPtr hosted_allocate_funcptr,
                                        FuncPtr hosted_signin_funcptr,
                                        FuncPtr hosted_signout_funcptr,
-                                       FuncPtr hosted_end_session_funcptr,
-                                       FuncPtr refresh_capture_funcptr)
+                                       FuncPtr hosted_end_session_funcptr)
 {
   main_window->callback([](Fl_Widget* w, void*) { w->hide(); });
 
@@ -1562,16 +1436,14 @@ void user_interface::init_ui_callbacks(input_config* input_c,
   input_cfg_ptr = input_c;
   flush_pending_logs();
 
-  FL_METHOD_CALLBACK_3(choice_input_protocol,
+  FL_METHOD_CALLBACK_2(choice_input_protocol,
                        user_interface,
                        this,
                        choose_input_protocol,
                        input_config*,
                        input_c,
                        FuncPtr,
-                       ndi_refresh_funcptr,
-                       FuncPtr,
-                       refresh_capture_funcptr);
+                       ndi_refresh_funcptr);
 
   // The protocol dropdown has no value until the user actively selects an
   // item, leaving mvalue() == nullptr and selected_input_mode == none. In that
@@ -1587,20 +1459,6 @@ void user_interface::init_ui_callbacks(input_config* input_c,
                        choose_ndi_input,
                        input_config*,
                        input_c);
-
-  FL_METHOD_CALLBACK_1(choice_capture_input,
-                       user_interface,
-                       this,
-                       choose_capture_input,
-                       input_config*,
-                       input_c);
-
-  FL_METHOD_CALLBACK_1(btn_refresh_capture,
-                       user_interface,
-                       this,
-                       refresh_capture,
-                       FuncPtr,
-                       refresh_capture_funcptr);
 
   FL_METHOD_CALLBACK_1(input_listen_port,
                        user_interface,

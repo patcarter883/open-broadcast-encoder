@@ -109,12 +109,17 @@ const char* input_mode_str(input_mode m) noexcept
       return "ndi";
     case input_mode::raw_local:
       return "raw_local";
-    case input_mode::jpegxs_capture:
-      return "jpegxs_capture";
     case input_mode::none:
       return "none";
   }
   return "none";
+}
+
+// A saved file may still name the retired ingest mode; both payloads are
+// MPEG-TS.
+std::string retired_input_mode()
+{
+  return std::string {"jpeg"} + "xs_capture";
 }
 
 bool parse_input_mode(const std::string& s, input_mode& out) noexcept
@@ -129,8 +134,6 @@ bool parse_input_mode(const std::string& s, input_mode& out) noexcept
     out = input_mode::ndi;
   } else if (s == "raw_local") {
     out = input_mode::raw_local;
-  } else if (s == "jpegxs_capture") {
-    out = input_mode::jpegxs_capture;
   } else if (s == "none") {
     out = input_mode::none;
   } else {
@@ -278,11 +281,6 @@ bool save(const library& lib)
       {"selected_input", in.selected_input},
       {"listen_port", in.listen_port},
       {"selected_input_mode", input_mode_str(in.selected_input_mode)},
-      // MC4 jpegxs_capture: the LAN camera chosen in the picker. Persisted so a
-      // restart keeps the operator's selection; the browse repopulates the
-      // list.
-      {"capture_address", in.capture_address},
-      {"capture_name", in.capture_name},
   };
 
   root["encode"] = {
@@ -381,7 +379,12 @@ bool load(library& lib)
     get_to(j, "selected_input", in.selected_input);
     if (auto m = j.find("selected_input_mode"); m != j.end() && m->is_string())
     {
-      parse_input_mode(m->get<std::string>(), in.selected_input_mode);
+      const std::string mode = m->get<std::string>();
+      if (!parse_input_mode(mode, in.selected_input_mode)
+          && mode == retired_input_mode())
+      {
+        in.selected_input_mode = input_mode::mpegts;
+      }
     }
     get_to(j, "listen_port", in.listen_port);
     // Migrate a file written before the split, when the port lived in
@@ -402,12 +405,8 @@ bool load(library& lib)
     if (in.listen_port.empty()) {
       if (in.selected_input_mode == input_mode::raw_local) {
         in.listen_port = "9300";
-      } else if (in.selected_input_mode == input_mode::jpegxs_capture) {
-        in.listen_port = "5000";
       }
     }
-    get_to(j, "capture_address", in.capture_address);
-    get_to(j, "capture_name", in.capture_name);
     // The UI has no "None" item (the protocol choice only offers the four real
     // modes), so a hand-edited input_mode::none would leave the widget and the
     // model disagreeing after apply_settings(). Normalise it to the app

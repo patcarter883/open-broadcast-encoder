@@ -191,12 +191,6 @@ struct patch_sink
     if (patch.listen_port) {
       model.listen_port = patch.listen_port;
     }
-    if (patch.capture_address) {
-      model.capture_address = patch.capture_address;
-    }
-    if (patch.capture_name) {
-      model.capture_name = patch.capture_name;
-    }
     if (patch.selected_codec) {
       model.selected_codec = patch.selected_codec;
     }
@@ -361,8 +355,6 @@ int main()
   core::config_patch config;
   config.selected_input_mode = input_mode::mpegts;
   config.listen_port = std::string("5001");
-  config.capture_address = std::string("/dev/video2");
-  config.capture_name = std::string("Cam Link");
   config.selected_codec = codec::h265;
   config.selected_encoder = encoder::nvenc;
   config.bitrate_kbps = 8000;
@@ -386,15 +378,13 @@ int main()
 
   auto* source = control<QComboBox>("inputSource");
   auto* port = control<QLineEdit>("inputPort");
-  auto* capture = control<QComboBox>("inputCapture");
   auto* codec = control<QComboBox>("encodeCodec");
   auto* encoder = control<QComboBox>("encodeEncoder");
   auto* bitrate = control<QLineEdit>("encodeBitrate");
   auto* scaling = control<QComboBox>("encodeScaling");
 
-  check(source != nullptr && port != nullptr && capture != nullptr
-            && codec != nullptr && encoder != nullptr && bitrate != nullptr
-            && scaling != nullptr,
+  check(source != nullptr && port != nullptr && codec != nullptr
+            && encoder != nullptr && bitrate != nullptr && scaling != nullptr,
         "the input and encode panes are missing a control");
   check(source != nullptr
             && source->currentData().toInt()
@@ -402,10 +392,6 @@ int main()
         "the source selector did not take set_config");
   check(port != nullptr && port->text() == QStringLiteral("5001"),
         "the listen port did not take set_config");
-  check(
-      capture != nullptr
-          && capture->currentData().toString() == QStringLiteral("/dev/video2"),
-      "the capture device did not take set_config");
   check(codec != nullptr
             && codec->currentData().toInt() == static_cast<int>(codec::h265),
         "the codec did not take set_config");

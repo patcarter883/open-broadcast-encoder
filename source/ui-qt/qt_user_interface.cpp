@@ -379,7 +379,6 @@ void qt_user_interface::init_ui_callbacks(input_config*,
                                           FuncPtr,
                                           FuncPtr,
                                           FuncPtr,
-                                          FuncPtr,
                                           FuncPtr)
 {
 }
@@ -412,7 +411,6 @@ void qt_user_interface::build_input_pane(QWidget* page)
       {"SDP-RTP", input_mode::sdp},
       {"NDI", input_mode::ndi},
       {"OBS Raw", input_mode::raw_local},
-      {"JPEG XS", input_mode::jpegxs_capture},
   };
   for (const named_source& source : sources) {
     input_source_->addItem(QString::fromUtf8(source.label),
@@ -423,10 +421,6 @@ void qt_user_interface::build_input_pane(QWidget* page)
   input_port_ = new QLineEdit(page);
   input_port_->setObjectName(QStringLiteral("inputPort"));
   form->addRow(QStringLiteral("Listen port"), input_port_);
-
-  input_capture_ = new QComboBox(page);
-  input_capture_->setObjectName(QStringLiteral("inputCapture"));
-  form->addRow(QStringLiteral("Capture device"), input_capture_);
 
   auto* preview = new QPushButton(QStringLiteral("Preview Input"), page);
   preview->setObjectName(QStringLiteral("previewInput"));
@@ -473,27 +467,6 @@ void qt_user_interface::build_input_pane(QWidget* page)
         patch.listen_port = text;
         dispatch_field(patch);
       });
-
-  QObject::connect(input_capture_,
-                   &QComboBox::currentIndexChanged,
-                   page,
-                   [this]
-                   {
-                     if (loading_ || input_capture_->currentIndex() < 0) {
-                       return;
-                     }
-                     const std::string address =
-                         input_capture_->currentData().toString().toStdString();
-                     if (address.empty()
-                         || (model_.capture_address.has_value()
-                             && *model_.capture_address == address))
-                     {
-                       return;
-                     }
-                     core::config_patch patch;
-                     patch.capture_address = address;
-                     dispatch_field(patch);
-                   });
 
   QObject::connect(preview,
                    &QPushButton::clicked,
@@ -1062,18 +1035,6 @@ void qt_user_interface::populate_panes(const core::config_patch& current)
   if (input_port_ != nullptr && current.listen_port.has_value()) {
     input_port_->setText(QString::fromStdString(*current.listen_port));
   }
-  if (input_capture_ != nullptr && current.capture_address.has_value()) {
-    const QString address = QString::fromStdString(*current.capture_address);
-    int index = input_capture_->findData(address);
-    if (index < 0) {
-      const QString label = current.capture_name.has_value()
-          ? QString::fromStdString(*current.capture_name)
-          : address;
-      input_capture_->addItem(label, address);
-      index = input_capture_->count() - 1;
-    }
-    input_capture_->setCurrentIndex(index);
-  }
   if (encode_codec_ != nullptr && current.selected_codec.has_value()) {
     select_combo_data(encode_codec_, static_cast<int>(*current.selected_codec));
   }
@@ -1265,7 +1226,6 @@ void qt_user_interface::apply_lock_state()
       QStringLiteral("Stop the session to change this setting.");
   QWidget* const fixed_fields[] = {input_source_,
                                    input_port_,
-                                   input_capture_,
                                    encode_codec_,
                                    encode_encoder_,
                                    encode_scaling_,
@@ -1390,8 +1350,10 @@ void qt_user_interface::set_link_peers(const std::vector<std::string>& rows)
         peers_->clearSpans();
         if (legs.empty()) {
           peers_->setRowCount(1);
-          peers_->setItem(0, 0, new QTableWidgetItem(
-                                    QStringLiteral("No legs reported yet.")));
+          peers_->setItem(
+              0,
+              0,
+              new QTableWidgetItem(QStringLiteral("No legs reported yet.")));
           peers_->setSpan(0, 0, 1, peers_->columnCount());
           return;
         }
@@ -1815,34 +1777,6 @@ void qt_user_interface::confirm_end_session()
 
 void qt_user_interface::set_stream_stopped() {}
 
-void qt_user_interface::set_capture_sources(
-    const std::vector<std::pair<std::string, std::string>>& sources,
-    const std::string&,
-    bool)
-{
-  if (input_capture_ == nullptr) {
-    return;
-  }
-  const std::vector<std::pair<std::string, std::string>> found = sources;
-  QMetaObject::invokeMethod(
-      input_capture_,
-      [this, found]
-      {
-        const QString keep = input_capture_->currentData().toString();
-        loading_ = true;
-        input_capture_->clear();
-        for (const auto& [address, label] : found) {
-          input_capture_->addItem(QString::fromStdString(label),
-                                  QString::fromStdString(address));
-        }
-        if (!keep.isEmpty()) {
-          select_combo_data(input_capture_, input_capture_->findData(keep));
-        }
-        loading_ = false;
-      },
-      Qt::QueuedConnection);
-}
-
 void qt_user_interface::set_encoder_target(const std::string&) {}
 
 void qt_user_interface::set_session_psk(const std::string&, int) {}
@@ -1856,10 +1790,6 @@ void qt_user_interface::add_ndi_choices(const std::vector<std::string>&) {}
 void qt_user_interface::clear_ndi_choices() {}
 
 void qt_user_interface::set_ndi_available(bool) {}
-
-void qt_user_interface::choose_capture_input(input_config*) {}
-
-void qt_user_interface::refresh_capture(FuncPtr) {}
 
 // The picker: a modal that edits the bond one leg per patch. A bridged session
 // sends one link, so the router owns the bond and this door is shut too.

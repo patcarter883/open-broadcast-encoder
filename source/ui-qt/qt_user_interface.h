@@ -63,8 +63,7 @@ public:
                          FuncPtr hosted_allocate_funcptr,
                          FuncPtr hosted_signin_funcptr,
                          FuncPtr hosted_signout_funcptr,
-                         FuncPtr hosted_end_session_funcptr,
-                         FuncPtr refresh_capture_funcptr) override;
+                         FuncPtr hosted_end_session_funcptr) override;
   void apply_settings(const input_config& input_c,
                       const encode_config& encode_c,
                       const output_config& output_c,
@@ -89,10 +88,6 @@ public:
   void set_hosted_token(const std::string& token) override;
   void set_hosted_session_held(bool held) override;
   void set_stream_stopped() override;
-  void set_capture_sources(
-      const std::vector<std::pair<std::string, std::string>>& sources,
-      const std::string& message,
-      bool is_error) override;
   void set_encoder_target(const std::string& url) override;
   void set_session_psk(const std::string& psk, int psk_aes) override;
   void set_link_peers(const std::vector<std::string>& rows) override;
@@ -107,8 +102,6 @@ public:
   void add_ndi_choices(const std::vector<std::string>& choice_names) override;
   void clear_ndi_choices() override;
   void set_ndi_available(bool available) override;
-  void choose_capture_input(input_config* input_config) override;
-  void refresh_capture(FuncPtr refresh_capture_funcptr) override;
   void edit_uplinks() override;
   void set_adapter_roster(const std::vector<ui_adapter>& adapters) override;
   void set_uplinks_allowed(bool allowed, std::string reason) override;
@@ -160,7 +153,6 @@ private:
   QPlainTextEdit* encode_log_ = nullptr;
   QComboBox* input_source_ = nullptr;
   QLineEdit* input_port_ = nullptr;
-  QComboBox* input_capture_ = nullptr;
   QLabel* input_status_line_ = nullptr;
   QComboBox* encode_codec_ = nullptr;
   QComboBox* encode_encoder_ = nullptr;

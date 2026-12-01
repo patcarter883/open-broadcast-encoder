@@ -22,9 +22,9 @@ target_compile_features(open-broadcast-encoder_test PRIVATE cxx_std_20)
 
 catch_discover_tests(open-broadcast-encoder_test)
 
-# The OBS raw ingest's port decision, compiled the same way capture_source_test
-# is: the .cpp directly, because it carries no GStreamer types and the decision
-# must be pinned without a pipeline.
+# The OBS raw ingest's port decision, compiled the same way the raw format
+# resolver is: the .cpp directly, because it carries no GStreamer types and the
+# decision must be pinned without a pipeline.
 add_executable(raw_local_port_test
     source/raw_local_port_test.cpp
     ${CMAKE_SOURCE_DIR}/source/encode/raw_local_port.cpp
@@ -217,32 +217,19 @@ target_link_libraries(raw_format_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(raw_format_test)
 
-# capture_source.cpp carries no GStreamer types either: it is the unicast
-# addressing half of the JPEG XS capture ingest (MC4), and compiling it directly
-# keeps its lane free of the pipeline.
-add_executable(capture_source_test
-    source/capture_source_test.cpp
-    ${CMAKE_SOURCE_DIR}/source/encode/capture_source.cpp
-)
-target_include_directories(capture_source_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
-target_compile_features(capture_source_test PRIVATE cxx_std_20)
-target_link_libraries(capture_source_test PRIVATE Catch2::Catch2WithMain)
-
-catch_discover_tests(capture_source_test)
-
-# The settings contract for the capture input mode: the mode name and the chosen
-# camera must survive a save/load round-trip (MC4).
-add_executable(capture_settings_test source/capture_settings_test.cpp)
+# A settings file written by an older build may still name the retired capture
+# ingest mode: it must load as MPEG-TS and be rewritten without that name.
+add_executable(settings_migration_test source/settings_migration_test.cpp)
 target_link_libraries(
-    capture_settings_test PRIVATE
+    settings_migration_test PRIVATE
     settings_lib
     open-broadcast-encoder_lib
     nlohmann_json::nlohmann_json
     Catch2::Catch2WithMain
 )
-target_compile_features(capture_settings_test PRIVATE cxx_std_20)
+target_compile_features(settings_migration_test PRIVATE cxx_std_20)
 
-catch_discover_tests(capture_settings_test)
+catch_discover_tests(settings_migration_test)
 
 # The hosted (portal) block and the bridge block are the settings an operator
 # types by hand; losing either on restart signs the encoder out of hosted mode.

@@ -181,16 +181,6 @@ auto session::apply(const config_patch& patch) -> apply_result
                 lib_.encode_cfg.mpegts_alignment,
                 configurable,
                 result);
-  assign("capture_address",
-         patch.capture_address,
-         lib_.input_cfg.capture_address,
-         configurable,
-         result);
-  assign("capture_name",
-         patch.capture_name,
-         lib_.input_cfg.capture_name,
-         configurable,
-         result);
   assign("selected_codec",
          patch.selected_codec,
          lib_.encode_cfg.selected_codec,

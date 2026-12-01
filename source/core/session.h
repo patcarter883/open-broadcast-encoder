@@ -28,8 +28,6 @@ struct config_patch
   std::optional<std::string> selected_input;
   std::optional<std::string> listen_port;
   std::optional<int> mpegts_alignment;
-  std::optional<std::string> capture_address;
-  std::optional<std::string> capture_name;
   std::optional<codec> selected_codec;
   std::optional<encoder> selected_encoder;
   std::optional<int> bitrate_kbps;
