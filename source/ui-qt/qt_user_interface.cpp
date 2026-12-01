@@ -86,8 +86,9 @@ QPlainTextEdit* add_log(QHBoxLayout* row,
   label->setObjectName(QStringLiteral("logCaption"));
   auto* edit = new QPlainTextEdit(pane);
   edit->setObjectName(QString::fromUtf8(object_name));
+  edit->setPlaceholderText(QStringLiteral("No messages yet."));
   edit->setReadOnly(true);
-  edit->setLineWrapMode(QPlainTextEdit::NoWrap);
+  edit->setLineWrapMode(QPlainTextEdit::WidgetWidth);
   edit->setMaximumBlockCount(5000);
   column->addWidget(label);
   column->addWidget(edit);
@@ -273,6 +274,7 @@ void qt_user_interface::build_shell()
   status_body->addWidget(tiles);
 
   peers_ = new QTableWidget(0, 1, status_page);
+  set_link_peers({});
   peers_->setObjectName(QStringLiteral("peers"));
   peers_->horizontalHeader()->setVisible(false);
   peers_->verticalHeader()->setVisible(false);
@@ -1385,6 +1387,14 @@ void qt_user_interface::set_link_peers(const std::vector<std::string>& rows)
       peers_,
       [this, legs]
       {
+        peers_->clearSpans();
+        if (legs.empty()) {
+          peers_->setRowCount(1);
+          peers_->setItem(0, 0, new QTableWidgetItem(
+                                    QStringLiteral("No legs reported yet.")));
+          peers_->setSpan(0, 0, 1, peers_->columnCount());
+          return;
+        }
         peers_->setRowCount(static_cast<int>(legs.size()));
         for (int i = 0; i < peers_->rowCount(); ++i) {
           peers_->setItem(i,

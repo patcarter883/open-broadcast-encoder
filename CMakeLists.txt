@@ -155,6 +155,12 @@ if(OB_UI STREQUAL "qt")
       commands_lib
       status_lib
       nlohmann_json::nlohmann_json)
+  # The theme is a resource of the window itself, so the app and the smoke carry
+  # the same one; declaring it on the test left the product unstyled.
+  qt_add_resources(ui_qt_lib "uiqt_theme"
+    PREFIX "/"
+    BASE ${OB_UI_QT_DIR}
+    FILES ${OB_UI_QT_DIR}/theme.qss)
   set(OB_UI_LIBS ui_qt_lib)
 else()
   target_sources(open-broadcast-encoder_exe PRIVATE
@@ -254,12 +260,7 @@ if(OB_UI STREQUAL "qt")
   target_compile_definitions(qt_ui_smoke PRIVATE OB_UI_QT)
   target_compile_features(qt_ui_smoke PRIVATE cxx_std_20)
   target_include_directories(qt_ui_smoke PRIVATE ${CMAKE_CURRENT_LIST_DIR}/source)
-  # The exe's libraries, its own translation unit, and the same theme resource.
   target_link_libraries(qt_ui_smoke PRIVATE app_link)
-  qt_add_resources(qt_ui_smoke "uiqt_theme"
-    PREFIX "/"
-    BASE ${OB_UI_QT_DIR}
-    FILES ${OB_UI_QT_DIR}/theme.qss)
 endif()
 
 

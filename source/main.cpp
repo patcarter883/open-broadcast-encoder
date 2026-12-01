@@ -2339,7 +2339,9 @@ static void hosted_reattach()
         // does not understand. Keep the file, because a billable session may
         // still be behind it, and hand the decision to the operator.
         transport_log("Hosted: could not reattach to " + session_id + " ("
-                      + fetched.error + "); the session record is kept.\n");
+                      + (fetched.error.empty() ? "no reason reported"
+                                               : fetched.error)
+                      + "); the session record is kept.\n");
         if (ctx.ui != nullptr) {
           ctx.ui->set_hosted_session_held(true);
           ctx.ui->set_hosted_state("Reattach needs attention: " + fetched.error,

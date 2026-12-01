@@ -212,6 +212,16 @@ jobs:
     - name: Build
       run: cmake --build build-qt -j 2
 
+    # The theme lives in the window library; the smoke once passed while the
+    # shipped binary carried no theme at all. Check the product, not just the test.
+    # rcc compresses, so `strings` cannot see it: assert the resource is compiled
+    # and linked into the executable.
+    - name: The shipped binary carries the theme
+      run: |
+        ninja -C build-qt -t commands open-broadcast-encoder \
+          | grep -q 'qrc_uiqt_theme' \
+          || { echo "the Qt binary has no theme resource"; exit 1; }
+
     - name: The Qt window opens headless
       working-directory: build-qt
       env: { QT_QPA_PLATFORM: offscreen }
