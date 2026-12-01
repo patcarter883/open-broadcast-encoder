@@ -74,17 +74,16 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          # FLTK, rist-cpp and sdp-tools-cpp are git submodules built from source
-          # by cmake/ExternalBuilds.cmake; recursive is required.
+          # rist-cpp and sdp-tools-cpp are git submodules built from source by
+          # cmake/ExternalBuilds.cmake; recursive is required.
           submodules: recursive
           fetch-depth: 0
 
       - name: Install build dependencies
         # The same package set as .github/workflows/linux.yml, the Linux lane
         # that builds green, plus the download/packaging tools the AppImage step
-        # needs. base-devel supplies gcc and make for the FLTK and rist-cpp
-        # external projects. No vcpkg: nlohmann-json and catch2 come from the
-        # distro.
+        # needs. base-devel supplies gcc and make for the rist-cpp external
+        # project. No vcpkg: nlohmann-json and catch2 come from the distro.
         run: |
           pacman -S --noconfirm --needed \
             base-devel cmake pkgconf meson ninja clang \
@@ -92,7 +91,7 @@ jobs:
             openssl nlohmann-json catch2 \
             libx11 libxext libxrender libxfixes libxpm libxrandr libxi \
             libxft fontconfig libxinerama libxcursor \
-            mesa glu alsa-lib \
+            mesa glu alsa-lib qt6-base \
             wget unzip file which tar gzip
 
       - name: Report the toolchain
@@ -272,9 +271,9 @@ jobs:
   # The Windows lane of this tree is MinGW-shaped end to end, so an MSVC build
   # cannot get from configure to link without source changes:
   #   * cmake/ExternalBuilds.cmake hard-codes MinGW artefact names in the
-  #     imported targets — <prefix>/lib/libfltk.a, librist.a, libristnet.a.
-  #     MSVC produces fltk.lib / rist.lib / ristnet.lib, so fltk::fltk, rist and
-  #     ristnet would point at files that never exist.
+  #     imported targets — <prefix>/lib/librist.a, libristnet.a. MSVC produces
+  #     rist.lib / ristnet.lib, so rist and ristnet would point at files that
+  #     never exist.
   #   * cmake/install-rules.cmake's Windows packaging collects the MinGW runtime
   #     (libgcc_s_seh-1.dll, libstdc++-6.dll, libwinpthread-1.dll) beside the exe.
   #   * CMakePresets.json's ci-windows inherits ci-win64 (Visual Studio 17 2022)
@@ -282,8 +281,8 @@ jobs:
   #     helper, not a selectable configure preset, and it changes neither point.
   #
   # MSYS2's UCRT64 environment is the same toolchain family as the CI-proven
-  # cross build (the cross-win64 preset), so the .a names, the FLTK/rist
-  # external projects and the packaging rules all apply unchanged. GStreamer is
+  # cross build (the cross-win64 preset), so the .a names, the rist external
+  # project and the packaging rules all apply unchanged. GStreamer is
   # the MSYS2 mingw-w64-ucrt 1.28 packages, which is also where the tree's
   # documented Windows prerequisite comes from (CROSS_COMPILE_WINDOWS.md).
   #
@@ -293,7 +292,9 @@ jobs:
   #
   # Runtime dependency: GStreamer, and it is bundled — the zip carries the
   # GStreamer DLLs and plugins so the target machine needs none installed.
-  # Qt lane (not shipped yet): `windeployqt --no-translations` costs 30 MB across 15 files, measured by the probe; theme.qss is a compiled resource, so nothing else is copied.
+  # Qt: the Widgets DLLs and the qwindows platform plugin are collected beside
+  # the exe by cmake/install-rules.cmake; theme.qss is a compiled resource, so
+  # nothing else is copied.
   # ===========================================================================
   windows:
     runs-on: windows-latest
@@ -321,6 +322,8 @@ jobs:
             mingw-w64-ucrt-x86_64-meson
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-tools
             mingw-w64-ucrt-x86_64-gstreamer
             mingw-w64-ucrt-x86_64-gst-plugins-base
             mingw-w64-ucrt-x86_64-gst-plugins-bad

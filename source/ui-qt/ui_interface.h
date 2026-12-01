@@ -13,7 +13,7 @@
 #include "core/status.h"
 #include "lib/lib.h"
 
-// ui_widgets.h (generated) owns this alias; the contract must not include it.
+// A plain function pointer: the contract depends on no toolkit header.
 using FuncPtr = void (*)();
 
 // One interface a pane may add a leg over, as plain data: no net:: type here.
@@ -72,14 +72,14 @@ public:
   // changed. Populates the widgets without dispatching anything back.
   virtual void set_config(const core::config_patch& current) = 0;
   // Show the encode lifecycle state. Safe to call from a non-UI thread: takes
-  // the FLTK lock for the widget write and, when is_failed, presents the
+  // the UI lock for the widget write and, when is_failed, presents the
   // buttons as stopped (Start available, Stop inactive) because the send loop
   // has already ended.
   virtual void set_encode_state(const std::string& text, bool is_failed) = 0;
   // The input reader's state (listening / connected / frames). Separate from
   // the encode lifecycle: "Streaming" with no input attached is not streaming.
   virtual void set_input_status(const std::string& text) = 0;
-  // Bridge state. Safe to call from a background thread: takes the FLTK lock.
+  // Bridge state. Safe to call from a background thread: takes the UI lock.
   // set_bridge_discovered updates the model AND the widgets, so a worker never
   // touches the config directly. set_bridge_token never displays the token --
   // the pane only ever says whether one is held.
@@ -89,12 +89,12 @@ public:
                                      bool is_error) = 0;
   virtual void set_bridge_token(const std::string& token) = 0;
   virtual void set_bridge_message(const std::string& text, bool is_error) = 0;
-  // The calibration report, and the DT-28 enable rule. Both take the FLTK lock.
+  // The calibration report, and the DT-28 enable rule. Both take the UI lock.
   virtual void set_bridge_calibration(const std::string& text,
                                       bool is_error) = 0;
   virtual void set_bridge_calibrate_enabled(bool on) = 0;
   // The measured uplink, read-only: the figure and when it was taken. Takes the
-  // FLTK lock, so a probe worker can report its result directly.
+  // UI lock, so a probe worker can report its result directly.
   virtual void set_upload_calibration(const std::string& text,
                                       bool is_error) = 0;
   // The probe writes test traffic to the destination, so it is unavailable
@@ -103,21 +103,21 @@ public:
   // "Uplinks" or "Uplinks (2)": the pane's one indication that a bond is
   // configured, without opening the picker.
   virtual void refresh_uplinks_label() = 0;
-  // Hosted sign-in state. Same rules: takes the FLTK lock, so it is safe from a
+  // Hosted sign-in state. Same rules: takes the UI lock, so it is safe from a
   // background thread, and the token is never rendered -- only set/not-set.
   virtual void set_hosted_state(const std::string& text, bool is_error) = 0;
   virtual void set_hosted_token(const std::string& token) = 0;
   // Whether a hosted session is held on disk, which is what makes End Session
   // actionable. The button is alive whenever this is true, streaming or not:
-  // End Session stops the stream itself. Safe from any thread (FLTK lock).
+  // End Session stops the stream itself. Safe from any thread (UI lock).
   virtual void set_hosted_session_held(bool held) = 0;
   // The stream went down without Stop being pressed -- End Session stops it as
   // part of closing the session. Presents the pair as stopped and re-evaluates
-  // End Session. Safe from any thread (FLTK lock).
+  // End Session. Safe from any thread (UI lock).
   virtual void set_stream_stopped() = 0;
   // Where the encoder should SEND, decided by an allocation (DT-20.1): the
   // bridge's listen URL when the portal routed through one, else the node's
-  // rist_url. Takes the FLTK lock and updates the model and the widget
+  // rist_url. Takes the UI lock and updates the model and the widget
   // together, like the bridge setters -- a worker must never write the config
   // directly.
   virtual void set_encoder_target(const std::string& url) = 0;
@@ -125,7 +125,7 @@ public:
   // belongs to. A dedicated field on the model (H2: secrets never enter URLs),
   // registered with the secrets registry so no log line can carry it. An empty
   // psk clears the key, which is what a bridged session and a manual address
-  // both need. Takes the FLTK lock; safe from a worker thread.
+  // both need. Takes the UI lock; safe from a worker thread.
   virtual void set_session_psk(const std::string& psk, int psk_aes) = 0;
   // One line per bonded RIST peer (4c), already formatted, in peer-id order.
   // Rows are created once in the constructor and shown/hidden here, so the RIST
@@ -143,9 +143,10 @@ public:
   virtual void encode_log_append(const std::string& msg) const = 0;
   virtual void init_ui() = 0;
   virtual int run_ui() = 0;
-  // Close the main window, so Fl::run() returns by the same path the window's
-  // own close button takes. Signal-driven shutdown calls this so the settings
-  // save still runs instead of the process dying with the values in memory.
+  // Close the main window, so the run loop returns by the same path the
+  // window's own close button takes. Signal-driven shutdown calls this so the
+  // settings save still runs instead of the process dying with the values in
+  // memory.
   virtual void request_close() = 0;
   virtual void add_ndi_choices(
       const std::vector<std::string>& choice_names) = 0;
@@ -153,7 +154,7 @@ public:
   // Apply the startup runtime probe to the NDI options group: with no NDI
   // runtime on this machine the picker and its refresh button are inactive and
   // the group's status line says where the runtime comes from; with the runtime
-  // present both stay usable and the line is empty. Safe from any thread (FLTK
+  // present both stay usable and the line is empty. Safe from any thread (UI
   // lock); called once before show().
   virtual void set_ndi_available(bool available) = 0;
   // The uplink picker (bonding). Lists this host's usable adapters, appends the

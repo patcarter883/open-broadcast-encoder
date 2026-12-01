@@ -31,7 +31,7 @@ cmake -D FORMAT_COMMAND=clang-format-14 -P cmake/lint.cmake
 cmake -P cmake/spell.cmake
 ```
 
-External deps (FLTK, rist-cpp, sdp-tools-cpp) build via ExternalProject into `/build-external/`. Cleaning `/build/` does **not** rebuild them — wipe `/build-external/` to force a rebuild.
+External deps (rist-cpp, sdp-tools-cpp) build via ExternalProject into `/build-external/`. Cleaning `/build/` does **not** rebuild them — wipe `/build-external/` to force a rebuild.
 
 ## Architecture
 
@@ -39,13 +39,13 @@ Data flow: **NDI / testsrc / mpegts / sdp input → GStreamer encode pipeline �
 
 Modules under `source/`:
 
-- `main.cpp` — entry point. Initializes GStreamer, builds the FLTK UI, wires callbacks, and drives the encode loop (`encoder->pull_video_buffer()` → `transporter->send_buffer()`).
+- `main.cpp` — entry point. Initializes GStreamer, builds the Qt window, wires callbacks, and drives the encode loop (`encoder->pull_video_buffer()` → `transporter->send_buffer()`).
 - `lib/` — shared types and global state. `library` holds configs, encoder ptr, stats, and thread flags. `buffer_data` owns its bytes (`vector<uint8_t>`) — never store raw pointers into unmapped GStreamer memory. `cumulative_stats` uses bounded deques (cap ~1000) to avoid unbounded growth.
 - `encode/` — GStreamer pipeline construction. Dynamically composes input source + parser + encoder based on `input_mode`, `codec`, and `encoder` enums. **Pipeline elements must match the codec** (`h264parse`/`h265parse`/`av1parse`; `nvav1enc` for NVENC AV1 — not `x264enc`). Supports AMD/QSV/NVENC/software × H.264/H.265/AV1.
 - `ndi_input/` — NDI device discovery via a background monitor thread; launches a preview pipeline.
 - `transport/` — RIST sender wrapping `RISTNetSender`. Holds `rist_log_cb` and `rist_stats_cb` callbacks. The stats callback fires from a RIST-internal thread and can outlive the encoder — use `weak_ptr` for any encoder reference inside it.
 - `stats/` — aggregates RIST stats into the bounded deques for UI display (bandwidth, bitrate, packet loss).
-- `ui/` — FLTK GUI. Background threads (NDI monitor, RIST stats) must wrap UI mutations in `Fl::lock()` / `Fl::unlock()`.
+- `ui-qt/` — the Qt 6 Widgets front end and `ui_interface.h`, the contract main drives it through. A background thread calls a setter or `post()`; the implementation marshals the widget write onto the UI thread, so the caller never locks and never touches a widget.
 - `url/` — URL parsing helper.
 
 ## Project conventions
@@ -56,10 +56,10 @@ See `.planning/SPEC.md` and `.planning/ROADMAP.md` for the active milestone. Cur
 2. **Callback lifetime** — RIST stats callback can fire after encoder teardown; capture `weak_ptr`, never `shared_ptr` or raw `this`.
 3. **GStreamer element matching** — codec selection must propagate to parser and encoder element names; mismatches silently corrupt output.
 4. **Bounded stats** — stats deques are capped (~1000 entries, ~70s @ 14Hz). Do not reintroduce unbounded containers.
-5. **FLTK thread safety** — every UI mutation from a non-main thread is wrapped in `Fl::lock()` / `Fl::unlock()`.
+5. **UI thread safety** — no background thread touches a widget; it calls a `ui_interface` setter or `post()` and the Qt front end marshals the write.
 
 RAII is mandatory. AddressSanitizer runs in CI (`ci-sanitize`); fixes for memory bugs must include a sanitizer-clean run as evidence. Phase 2 (deferred) will add Helgrind validation for threading.
 
 ## CI
 
-`.github/workflows/ci.yml` runs lint, coverage (lcov), sanitize (ASan), and build matrix (ubuntu/macos/windows) on push to `master`. vcpkg commit is pinned in the workflow.
+`.github/workflows/ci.yml` runs lint, sanitize (ASan), and one Linux build+test lane (whole suite plus the offscreen window smoke) on push to `master`. vcpkg commit is pinned in the workflow.

@@ -201,7 +201,7 @@ void encode::clear_pipeline_state()
   // in gst_app_src_push_buffer (its queue full because the sender stalled) only
   // returns once the element reports FLUSHING, and setting NULL is what makes
   // that happen. Stopping the reader first joins a thread that can never
-  // finish, and the caller is the FLTK thread -- Stop Encode then hangs the
+  // finish, and the caller is the UI thread -- Stop Encode then hangs the
   // whole application.
   {
     std::lock_guard<std::mutex> guard(this->pipeline_mutex);

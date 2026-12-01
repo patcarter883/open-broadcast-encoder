@@ -50,9 +50,9 @@ jobs:
   # ubuntu-22.04 runner ships GStreamer 1.20 and fails at Configure, and no job
   # installs GStreamer. Fedora 44 is a released distro whose packages include
   # GStreamer 1.28.7; `pkg-config --modversion gstreamer-1.0` reports 1.28.7 in
-  # fedora:44. Everything else the tree needs (FLTK's X11/fontconfig headers,
-  # rist-cpp's meson/librist, clang + compiler-rt for the sanitiser runtime) is
-  # installed explicitly below. The vcpkg cache key folds in the image name
+  # fedora:44. Everything else the tree needs (Qt 6 Widgets, the X11/fontconfig
+  # headers it links against, rist-cpp's meson/librist, clang + compiler-rt for
+  # the sanitiser runtime) is installed explicitly below. The vcpkg cache key folds in the image name
   # because these jobs share runner.os "Linux" with the old ubuntu jobs but run
   # a different ABI.
 
@@ -104,52 +104,8 @@ jobs:
           halt_on_error=1"
       run: ctest --output-on-failure --no-tests=error -j 2
 
-  # Linux entry of the build matrix, moved off the GStreamer-1.20 ubuntu runner
-  # onto the same GStreamer-1.28-capable container as `sanitize`. macOS and
-  # Windows cannot use a Linux container job, so they stay as runner-based
-  # matrix entries below.
-  test-linux:
-    runs-on: ubuntu-latest
-    container: fedora:44
-
-    steps:
-    - name: Install git for checkout
-      run: dnf install -y git
-
-    - uses: actions/checkout@v4
-      with: { submodules: recursive }
-
-    - name: Install build dependencies
-      run: >-
-        dnf install -y
-        gcc gcc-c++ clang clang-tools-extra cppcheck cmake ninja-build
-        pkgconf-pkg-config make
-        gstreamer1-devel gstreamer1-plugins-base-devel openssl-devel
-        libX11-devel libXcursor-devel libXfixes-devel libXinerama-devel
-        libXft-devel fontconfig-devel libXrender-devel mesa-libGL-devel
-        meson curl zip unzip tar which findutils
-
-    - name: Install vcpkg
-      uses: friendlyanon/setup-vcpkg@v1
-      with:
-        committish: "${{ env.VCPKG_COMMIT }}"
-        cache-version: fedora44-testlinux
-
-    - name: Configure
-      run: cmake --preset=ci-ubuntu
-
-    - name: Build
-      run: cmake --build build --config Release -j 2
-
-    - name: Install
-      run: cmake --install build --config Release --prefix prefix
-
-    - name: Test
-      working-directory: build
-      run: ctest --output-on-failure --no-tests=error -C Release -j 2
-
-  # The Qt front end on a distro Qt: the migration target only earns trust by
-  # configuring, building and opening its window headlessly on a runner.
+  # The build: one Linux lane that configures, builds, runs the whole suite and
+  # opens the window headlessly on a runner. It is the only product build job.
   #
   # ubuntu:26.04 in a container, not the 24.04 runner image: the tree's GStreamer
   # floor is 1.28 and noble ships 1.24, so a bare ubuntu-latest configure dies
@@ -159,9 +115,9 @@ jobs:
   # qt6-qpa-plugins (the offscreen platform plugin qt_ui_smoke runs on) are named
   # here so an image change that drops one is a red job at the step that needs it.
   #
-  # meson and the X11/fontconfig headers are not for Qt: the Qt lane still builds
-  # the FLTK and rist-cpp externals, and librist is a meson project.
-  qt-lane:
+  # meson is for rist-cpp, which builds librist that way; the X11/fontconfig
+  # headers are what Qt Widgets links against.
+  build:
     runs-on: ubuntu-latest
     container: ubuntu:26.04
 
@@ -199,10 +155,9 @@ jobs:
         committish: "${{ env.VCPKG_COMMIT }}"
         cache-version: ubuntu2604-qtlane
 
-    - name: Configure (OB_UI=qt, developer mode)
+    - name: Configure (developer mode)
       run: >-
         cmake -S . -B build-qt -G Ninja
-        -D OB_UI=qt
         -D open-broadcast-encoder_DEVELOPER_MODE=ON
         -D BUILD_TESTING=ON
         -D VCPKG_MANIFEST_FEATURES=test
@@ -227,7 +182,7 @@ jobs:
       env: { QT_QPA_PLATFORM: offscreen }
       run: ctest -R qt_ui_smoke --output-on-failure --no-tests=error
 
-    - name: Test (the whole suite, with the Qt lane built)
+    - name: Test (the whole suite, from the product build)
       working-directory: build-qt
       env: { QT_QPA_PLATFORM: offscreen }
       run: ctest --output-on-failure --no-tests=error -j 2

@@ -13,7 +13,7 @@
 // the session it belonged to is gone. cancel_then() therefore orders the two:
 // cancel and JOIN the ramp, then run the caller's close.
 //
-// Header-only and free of libRIST/GStreamer/FLTK so the ordering is pinned by a
+// Header-only and free of libRIST/GStreamer so the ordering is pinned by a
 // test with no sender and no UI.
 #pragma once
 

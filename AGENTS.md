@@ -25,7 +25,7 @@ If `.planning/` is missing, run `npx -y gsdd-cli init` then `gsdd-new-project`; 
 
 ## Project Overview
 
-C++20 video streaming encoder with FLTK GUI, GStreamer pipelines, and RIST transport protocol.
+C++20 video streaming encoder with a Qt 6 Widgets desktop UI, GStreamer pipelines, and RIST transport protocol.
 
 **Input Sources**: SDP/RTP, NDI, MPEG-TS  
 **Codecs**: H264, H265, AV1  
@@ -35,8 +35,8 @@ C++20 video streaming encoder with FLTK GUI, GStreamer pipelines, and RIST trans
 
 ```
 ┌─────────────┐     ┌──────────────┐     ┌─────────────┐
-│   UI (FLTK) │────▶│  lib.cppm    │◀────│  main.cpp   │
-│  ui.cppm    │     │  (types)     │     │ (orchestrator)│
+│  UI (Qt 6)  │────▶│  lib.cppm    │◀────│  main.cpp   │
+│ handler.cpp │     │  (types)     │     │ (orchestrator)│
 └─────────────┘     └──────────────┘     └─────────────┘
                             │                    │
          ┌──────────────────┼────────────────────┤
@@ -62,11 +62,11 @@ C++20 video streaming encoder with FLTK GUI, GStreamer pipelines, and RIST trans
    using log_func_ptr = void (*)(const std::string& msg);
    ```
 
-3. **FLTK Threading**: All UI updates from background threads require locking:
+3. **UI Threading**: A background thread never touches a widget. It calls a
+   `ui_interface` setter or `post()`, and the Qt front end marshals the write to
+   the UI thread:
    ```cpp
-   ui.lock();        // Fl::lock()
-   // ... update UI ...
-   ui.unlock();      // Fl::unlock(); Fl::awake();
+   ui.post([&] { /* widget update, on the UI thread */ });
    ```
 
 4. **Global State**: [`main.cpp`](source/main.cpp) uses global instances for cross-component communication:
@@ -133,8 +133,8 @@ Always run `cmake --build build -t format-fix` before committing.
 | Dependency | Purpose | Source |
 |------------|---------|--------|
 | **GStreamer 1.24+** | Media pipelines | pkg-config (gstreamer-1.0, gstreamer-app-1.0, etc.) |
-| **FLTK** | GUI framework | external/fltk (git submodule) |
-| **NDI** | Network Device Interface | external/fltk + system NDI SDK |
+| **Qt 6 Widgets** | GUI framework | system Qt 6 (`find_package(Qt6 COMPONENTS Widgets)`) |
+| **NDI** | Network Device Interface | system NDI SDK |
 | **rist-cpp** | RIST protocol wrapper | external/rist-cpp (git submodule) |
 | **fmt** | Formatting library | vcpkg |
 
@@ -311,8 +311,8 @@ git submodule update --init --recursive
 ```
 
 Submodules:
-- `external/fltk` - GUI toolkit
 - `external/rist-cpp` - RIST protocol C++ wrapper
+- `external/sdp-tools-cpp` - SDP parsing helpers
 
 ## Developer Workflows
 
@@ -380,63 +380,38 @@ a=mediaclk:direct=0
 a=ts-refclk:ptp=IEEE1588-2008:00-02-c5-ff-fe-21-60-5c:127
 ```
 
-## FLTK UI Patterns
+## Qt UI Patterns
+
+The front end implements `ui_interface` (`source/ui-qt/ui_interface.h`); `main`
+constructs `qt_user_interface` directly and never names a widget.
 
 ### Threading Model
 
-FLTK requires all UI updates from background threads to use proper locking:
+Every `ui_interface` method is safe to call from any thread. A worker calls the
+setter and returns; the implementation marshals the widget write onto the UI
+thread itself, so the caller holds no lock and touches no `QWidget`.
 
 ```cpp
-// From background threads
-ui.lock();                          // Fl::lock()
-ui.bandwidth_output->value("...");  // Update UI elements
-ui.unlock();                        // Fl::unlock(); Fl::awake();
+// From a background thread: no locking, no widget access
+ctx.ui->set_encode_state("Encoding", false);
 ```
 
-The [`user_interface`](source/ui/ui.cppm:27) class provides helper methods:
-- [`lock()`](source/ui/ui.cppm:554) - Calls `Fl::lock()`
-- [`unlock()`](source/ui/ui.cppm:559) - Calls `Fl::unlock()` then `Fl::awake()`
+`post()` runs an arbitrary task on the UI thread; `start_timer()` repeats one.
 
-### Callback Pattern
+### Dispatch
 
-UI callbacks use FLTK's callback macros from `FL/fl_callback_macros.H`. The pattern uses `FL_METHOD_CALLBACK_N` macros to bind widget callbacks to class methods:
-
-```cpp
-// In init_ui_callbacks() - binds choice_input_protocol to choose_input_protocol method
-FL_METHOD_CALLBACK_2(choice_input_protocol,
-                     user_interface,    // Class type
-                     this,              // Instance
-                     choose_input_protocol,  // Method name
-                     input_config*,    // Argument 1 type
-                     input_c,          // Argument 1 value
-                     FuncPtr,          // Argument 2 type
-                     ndi_refresh_funcptr);  // Argument 2 value
-```
-
-### Menu Item Pattern
-
-Menu items store enum values as `user_data` for type-safe selection:
-
-```cpp
-// In ui.cppm - menu item definition
-Fl_Menu_Item user_interface::menu_choice_encoder[] = {
-    {"AMD", 0, 0, (void*)(static_cast<long>(encoder::amd)), ...},
-    {"NVENC", 0, 0, (void*)(static_cast<long>(encoder::nvenc)), ...},
-    ...
-};
-
-// Retrieving selection
-auto user_data = reinterpret_cast<uintptr_t>(choice_encoder->mvalue()->user_data());
-encode_config->encoder = static_cast<encoder>(user_data);
-```
+Panes do not own behaviour: a field edit becomes a `core::config_patch` and goes
+through the one `core::command_table` passed to the constructor, and the panes
+are repainted from the result. The status document decides what the action
+buttons allow; the UI never writes `link_state` itself.
 
 ### UI Initialization Flow
 
-1. [`init_ui()`](source/ui/ui.cppm:548) - Sets up FLTK visual mode and threading (`Fl::lock()`)
-2. [`user_interface()`](source/ui/ui.cppm:228) constructor - Builds widget hierarchy
-3. [`init_ui_callbacks()`](source/ui/ui.cppm:705) - Binds callbacks to widgets
-4. [`show()`](source/ui/ui.cppm:518) - Displays the main window
-5. [`run_ui()`](source/ui/ui.cppm:565) - Enters FLTK main loop (`Fl::run()`)
+1. `qt_user_interface()` constructor - `init_ui()` builds the shell and panes
+2. `init_ui_callbacks()` - hands main's callbacks to the panes
+3. `apply_settings()` - pushes the loaded settings into the widgets
+4. `show()` - opens the main window
+5. `run_ui()` - runs the `QApplication` event loop
 
 ## NDI Input
 

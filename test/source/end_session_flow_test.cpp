@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "ui/end_session_flow.h"
+#include "ui-qt/end_session_flow.h"
 
 #include <catch2/catch_test_macros.hpp>
 

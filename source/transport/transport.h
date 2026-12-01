@@ -75,7 +75,7 @@ public:
   auto latest_peer_snapshot(peer_snapshot& out) -> bool;
 
   // Destroys the live sender. rist_destroy() joins libRIST's sender thread, so
-  // this belongs on a worker thread with no FLTK lock held -- the probe calls
+  // this belongs on a worker thread with no UI lock held -- the probe calls
   // it before and after its ramp.
   void destroy_sender();
 

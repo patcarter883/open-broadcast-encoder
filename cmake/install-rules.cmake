@@ -68,6 +68,22 @@ if(PROJECT_IS_TOP_LEVEL)
         "GStreamer and will fail on a machine that has none.")
     endif()
 
+    # ---- Qt runtime ----
+    # Same reasoning as the GStreamer glob: a customer machine has no Qt, and
+    # Windows resolves DLLs from the exe's own directory. Qt finds its platform
+    # plugin at <exe>/platforms, which is why qwindows.dll keeps that shape.
+    if(DEFINED ENV{MSYSTEM_PREFIX})
+      set(_qt_prefix "$ENV{MSYSTEM_PREFIX}")
+      install(DIRECTORY "${_qt_prefix}/bin/"
+        DESTINATION bin COMPONENT Runtime
+        FILES_MATCHING PATTERN "Qt6*.dll"
+      )
+      install(DIRECTORY "${_qt_prefix}/share/qt6/plugins/platforms/"
+        DESTINATION bin/platforms COMPONENT Runtime
+        FILES_MATCHING PATTERN "qwindows.dll"
+      )
+    endif()
+
   else()
     set(CPACK_GENERATOR "TGZ")
   endif()

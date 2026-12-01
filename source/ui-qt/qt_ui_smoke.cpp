@@ -29,8 +29,8 @@
 
 #include "core/config_patch_json.h"
 #include "core/status.h"
-#include "ui/ui_interface.h"
-#include "ui_factory.h"
+#include "ui-qt/qt_user_interface.h"
+#include "ui-qt/ui_interface.h"
 
 namespace
 {
@@ -359,10 +359,10 @@ int main()
                return true;
              });
 
-  // Exactly main's call: one table, one factory, and the callback as supplied.
+  // Exactly main's call: one table, and the callback as supplied.
   int measures = 0;
   std::unique_ptr<ui_interface> ui =
-      make_ui(table, [&measures] { ++measures; });
+      std::make_unique<qt_user_interface>(&table, [&measures] { ++measures; });
   sink.ui = ui.get();
   ui->init_ui();
   // main shows the window before the loop; without it there is no top-level

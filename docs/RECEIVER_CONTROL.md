@@ -17,7 +17,7 @@ wire contract and the full design rationale live in the receiver repo:
    reencode); ending the session POSTs `/stop`. This is implemented by
    `source/control/control_client` (`httplib::Client` + `nlohmann/json`) and
    invoked from `main.cpp` (`apply_allocation_to_receiver()`) on the allocation
-   worker thread, never the FLTK thread.
+   worker thread, never the UI thread.
 3. **Telemetry — unchanged path, now actually answered.** The receiver sends the
    encoder's existing 5-byte `wan_telemetry` (link quality + worst-case RTT)
    back over the RIST OOB channel; `rist_oob_cb` already consumes it to drive

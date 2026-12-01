@@ -7,7 +7,7 @@
 // exercise the SAME code the encoder runs. A second copy inside the test tool
 // would pass while production drifted.
 //
-// Deliberately free of FLTK and GStreamer: it needs only the two structs
+// Deliberately free of GStreamer: it needs only the two structs
 // below, and that is what lets a headless test binary link it.
 #pragma once
 

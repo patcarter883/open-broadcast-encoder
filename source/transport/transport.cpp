@@ -84,7 +84,7 @@ auto transport::latest_peer_snapshot(peer_snapshot& out) -> bool
 
 void transport::destroy_sender()
 {
-  // The owner's callback may take the FLTK lock, and destroySender() joins the
+  // The owner's callback may take the UI lock, and destroySender() joins the
   // thread that dispatches it: clear it first so the join cannot wait on a
   // callback that is itself waiting for the UI thread.
   this->statistics_callback = nullptr;

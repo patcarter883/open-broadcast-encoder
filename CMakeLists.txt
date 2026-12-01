@@ -22,19 +22,6 @@ set(CMAKE_BUILD_PARALLEL_LEVEL 16)
 
 include(cmake/variables.cmake)
 
-# The front end: `fltk` is the shipped console and the default, `qt` is the
-# migration target and links Qt6::Widgets instead of the FLTK external.
-set(OB_UI "fltk" CACHE STRING "UI toolkit: fltk (default) or qt")
-
-# An old cache entry held the option's OFF; read it as the default, not an error.
-if(OB_UI STREQUAL "OFF" OR NOT OB_UI)
-  set(OB_UI "fltk" CACHE STRING "UI toolkit: fltk (default) or qt" FORCE)
-endif()
-
-if(NOT OB_UI STREQUAL "fltk" AND NOT OB_UI STREQUAL "qt")
-  message(FATAL_ERROR "OB_UI is '${OB_UI}': choose fltk or qt.")
-endif()
-
 include(cmake/ExternalBuilds.cmake)
 
 # ---------------------------------------------------------------------------
@@ -105,7 +92,6 @@ endif()
 
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/source/lib)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/source/net)
-add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/source/ui)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/source/ndi_input)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/source/transport)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/source/encode)
@@ -133,39 +119,27 @@ add_executable(open-broadcast-encoder::exe ALIAS open-broadcast-encoder_exe)
 
 set_property(TARGET open-broadcast-encoder_exe PROPERTY OUTPUT_NAME open-broadcast-encoder)
 
-# The front end chooses its own sources and its own toolkit: ui_lib carries the
-# Fl_ console, the Qt lane carries source/ui-qt and Qt6::Widgets instead.
-set(OB_UI_LIBS ui_lib)
-if(OB_UI STREQUAL "qt")
-  find_package(Qt6 REQUIRED COMPONENTS Widgets)
-  set(OB_UI_QT_DIR ${CMAKE_CURRENT_LIST_DIR}/source/ui-qt)
-  # One compiled copy of the window and its factory, linked by the executable and
-  # by qt_ui_smoke: a second copy is how the smoke drifts from what ships.
-  add_library(ui_qt_lib STATIC
-    ${OB_UI_QT_DIR}/qt_user_interface.cpp
-    ${OB_UI_QT_DIR}/qt_user_interface.h
-    ${OB_UI_QT_DIR}/qt_ui_factory.cpp)
-  target_compile_definitions(ui_qt_lib PRIVATE OB_UI_QT)
-  target_compile_features(ui_qt_lib PUBLIC cxx_std_20)
-  target_include_directories(ui_qt_lib PUBLIC ${CMAKE_CURRENT_LIST_DIR}/source)
-  target_link_libraries(ui_qt_lib PUBLIC Qt6::Widgets
-    PRIVATE
-      open-broadcast-encoder_lib
-      session_lib
-      commands_lib
-      status_lib
-      nlohmann_json::nlohmann_json)
-  # The theme is a resource of the window itself, so the app and the smoke carry
-  # the same one; declaring it on the test left the product unstyled.
-  qt_add_resources(ui_qt_lib "uiqt_theme"
-    PREFIX "/"
-    BASE ${OB_UI_QT_DIR}
-    FILES ${OB_UI_QT_DIR}/theme.qss)
-  set(OB_UI_LIBS ui_qt_lib)
-else()
-  target_sources(open-broadcast-encoder_exe PRIVATE
-    ${CMAKE_CURRENT_LIST_DIR}/source/ui_factory.cpp)
-endif()
+# The window, its theme, and the one command table it dispatches through.
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+set(UI_QT_DIR ${CMAKE_CURRENT_LIST_DIR}/source/ui-qt)
+add_library(ui_qt_lib STATIC
+  ${UI_QT_DIR}/qt_user_interface.cpp
+  ${UI_QT_DIR}/qt_user_interface.h)
+target_compile_features(ui_qt_lib PUBLIC cxx_std_20)
+target_include_directories(ui_qt_lib PUBLIC ${CMAKE_CURRENT_LIST_DIR}/source)
+target_link_libraries(ui_qt_lib PUBLIC Qt6::Widgets
+  PRIVATE
+    open-broadcast-encoder_lib
+    session_lib
+    commands_lib
+    status_lib
+    nlohmann_json::nlohmann_json)
+# The theme is a resource of the window itself, so the app and the smoke carry
+# the same one; declaring it on the test left the product unstyled.
+qt_add_resources(ui_qt_lib "uiqt_theme"
+  PREFIX "/"
+  BASE ${UI_QT_DIR}
+  FILES ${UI_QT_DIR}/theme.qss)
 
 # CachyOS compiles its crt files with znver4 ISA notes which propagate into
 # any linked binary and cause the glibc loader to reject the binary on older
@@ -198,7 +172,7 @@ target_link_libraries(app_link INTERFACE
   open-broadcast-encoder_lib
   stats_lib
   ndi_input_lib
-  ${OB_UI_LIBS}
+  ui_qt_lib
   encode_lib
   transport_lib
   control_lib
@@ -246,22 +220,18 @@ ${CMAKE_CURRENT_LIST_DIR}/source/stats
 ${CMAKE_CURRENT_LIST_DIR}/source/encode
 ${CMAKE_CURRENT_LIST_DIR}/source/transport
 ${CMAKE_CURRENT_LIST_DIR}/source/ndi_input
-${CMAKE_CURRENT_LIST_DIR}/source/ui
 ${CMAKE_CURRENT_LIST_DIR}/source/control
 ${CMAKE_CURRENT_LIST_DIR}/source/backplane
 ${CMAKE_CURRENT_LIST_DIR}/source/bridge
 ${CMAKE_CURRENT_LIST_DIR}/external)
 
 
-# The Qt window with no display: built only for the Qt front end, and registered
-# as a CTest there. It is the sole runtime evidence this build can produce.
-if(OB_UI STREQUAL "qt")
-  add_executable(qt_ui_smoke ${OB_UI_QT_DIR}/qt_ui_smoke.cpp)
-  target_compile_definitions(qt_ui_smoke PRIVATE OB_UI_QT)
-  target_compile_features(qt_ui_smoke PRIVATE cxx_std_20)
-  target_include_directories(qt_ui_smoke PRIVATE ${CMAKE_CURRENT_LIST_DIR}/source)
-  target_link_libraries(qt_ui_smoke PRIVATE app_link)
-endif()
+# The Qt window with no display, registered as a CTest: the sole runtime
+# evidence this build can produce on a headless machine.
+add_executable(qt_ui_smoke ${UI_QT_DIR}/qt_ui_smoke.cpp)
+target_compile_features(qt_ui_smoke PRIVATE cxx_std_20)
+target_include_directories(qt_ui_smoke PRIVATE ${CMAKE_CURRENT_LIST_DIR}/source)
+target_link_libraries(qt_ui_smoke PRIVATE app_link)
 
 
 

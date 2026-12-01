@@ -33,7 +33,6 @@ target_compile_features(stats_lib PUBLIC cxx_std_20)
 
 target_link_libraries(stats_lib PRIVATE ${warning_guard}
 open-broadcast-encoder_lib
-ui_lib
 ristnet
 )
 

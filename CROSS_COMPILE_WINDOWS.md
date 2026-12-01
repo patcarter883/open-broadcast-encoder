@@ -126,11 +126,10 @@ creates a Start Menu shortcut. It includes the MinGW runtime DLLs
 
 ## External build cache
 
-FLTK, rist-cpp, and sdp-tools-cpp build into `build-external/` which is **not** cleaned
+rist-cpp and sdp-tools-cpp build into `build-external/` which is **not** cleaned
 when you wipe `build/cross-win64/`. To force a rebuild of an external:
 
 ```sh
-rm -rf build-external/fltk        # rebuild FLTK
 rm -rf build-external/rist-cpp    # rebuild rist + RISTNet
 ```
 

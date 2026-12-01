@@ -10,7 +10,7 @@
 
 #include "core/commands.h"
 #include "core/session.h"
-#include "ui/ui_interface.h"
+#include "ui-qt/ui_interface.h"
 
 class QApplication;
 class QCheckBox;
@@ -29,7 +29,7 @@ class QToolButton;
 class QVBoxLayout;
 class QWidget;
 
-// The Qt front end: the same contract as the FLTK console, in a QApplication.
+// The Qt front end: the ui_interface contract, in a QApplication.
 class qt_user_interface final : public ui_interface
 {
 public:

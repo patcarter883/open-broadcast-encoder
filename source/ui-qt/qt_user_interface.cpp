@@ -37,10 +37,6 @@
 
 #include "core/config_patch_json.h"
 
-#ifndef OB_UI_QT
-#  error "the Qt front end is built only into the OB_UI=qt target"
-#endif
-
 namespace
 {
 // A caption over a figure: the dashboard's unit of information.

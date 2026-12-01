@@ -4,6 +4,11 @@
 
 For a list of dependencies, please refer to [vcpkg.json](vcpkg.json).
 
+The window is Qt 6 Widgets, resolved with `find_package(Qt6 COMPONENTS
+Widgets)`: install the distro's Qt 6 base development package (for example
+`qt6-base-dev` on Debian/Ubuntu, `qt6-base` on Arch, `mingw-w64-ucrt-x86_64-qt6-base`
+under MSYS2) before configuring. rist-cpp and GStreamer are unchanged.
+
 ### NDI support (optional, off by default)
 
 The proprietary NDI SDK is **not required** to build this project. The NDI

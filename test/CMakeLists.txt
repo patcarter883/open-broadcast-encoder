@@ -663,11 +663,9 @@ target_link_libraries(command_binding_test PRIVATE Catch2::Catch2WithMain
 
 catch_discover_tests(command_binding_test)
 
-# The Qt front end opens headlessly. Registered only for OB_UI=qt, where the
-# qt_ui_smoke target exists; the offscreen platform is the test's, not the code's.
-if(OB_UI STREQUAL "qt")
-  add_test(NAME qt_ui_smoke COMMAND qt_ui_smoke)
-  set_tests_properties(qt_ui_smoke PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-    TIMEOUT 30)
-endif()
+# The Qt front end opens headlessly; the offscreen platform is the test's, not
+# the code's.
+add_test(NAME qt_ui_smoke COMMAND qt_ui_smoke)
+set_tests_properties(qt_ui_smoke PROPERTIES
+  ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+  TIMEOUT 30)

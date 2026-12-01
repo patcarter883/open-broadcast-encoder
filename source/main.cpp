@@ -66,8 +66,8 @@
 #include "stats.h"
 #include "transport.h"
 #include "transport/librist_log_filter.h"
-#include "ui/end_session_flow.h"
-#include "ui_factory.h"
+#include "ui-qt/end_session_flow.h"
+#include "ui-qt/qt_user_interface.h"
 #include "version.h"
 
 app_context ctx;
@@ -157,9 +157,9 @@ void poll_stop_requested()
 }
 }  // namespace
 
-// Receiver-control POSTs run on background threads so the FLTK UI never blocks
+// Receiver-control POSTs run on background threads so the UI never blocks
 // on network I/O. They are tracked (not detached) so they can be joined at
-// shutdown before ctx.ui / the FLTK ui are destroyed — a detached worker must
+// shutdown before ctx.ui / the UI are destroyed — a detached worker must
 // never call back into transport_log()/ctx.ui after the event loop has gone.
 static std::mutex control_threads_mutex;
 static std::vector<std::thread> control_threads;
@@ -206,7 +206,7 @@ static auto encode_log(const std::string& msg)
 
 // The input reader's state for the UI's input-status line. Same discipline as
 // encode_log: the reader calls this from its own thread, so it only forwards --
-// the UI takes the FLTK lock for the widget write itself.
+// the UI takes its own lock for the widget write itself.
 static auto input_status(const std::string& msg)
 {
   if (ctx.ui != nullptr) {
@@ -328,7 +328,7 @@ static void upload_destination_changed()
 // it first (calibrate/probe_lifecycle.h holds the ordering).
 static probe_lifecycle::worker g_probe;
 
-// Aborts an in-flight ramp and waits for it. A caller must not hold the FLTK
+// Aborts an in-flight ramp and waits for it. A caller must not hold the UI
 // lock: the ramp reports through setters that take it, so a join under the lock
 // would wait on the thread it is joining.
 static void stop_upload_probe()
@@ -739,11 +739,11 @@ static void close_link_samples()
 static auto status_context(const source_geometry& geometry)
     -> core::collect_context;
 
-// One document per stats interval, collected and written under the one FLTK
+// One document per stats interval, collected and written under the one UI
 // lock.
 static void publish_status()
 {
-  // The geometry read takes the encode pipeline's lock; never under the FLTK
+  // The geometry read takes the encode pipeline's lock; never under the UI
   // one.
   source_geometry geometry;
   if (const auto encoder = ctx.lib.encoder_ptr.load()) {
@@ -878,7 +878,7 @@ static void run_loop()
   }
 
   // Create and configure the RIST sender HERE, on this background thread —
-  // never on the FLTK UI thread. rist_destroy()/initSender can block (thread
+  // never on the UI thread. rist_destroy()/initSender can block (thread
   // joins, DNS), and recreating the transporter while this loop sends to it is
   // a use-after-free. The RIST output address is read from output_cfg, which
   // the address field updates directly without touching the live sender.
@@ -970,9 +970,9 @@ static void run_loop()
 // virgin bridge.
 //
 // Every action runs on a tracked background thread: bridge::discover() blocks
-// by design and must never touch the FLTK thread. The worker also never writes
+// by design and must never touch the UI thread. The worker also never writes
 // the config directly -- it goes through user_interface::set_bridge_*, which
-// takes the FLTK lock and updates the model and the widgets together.
+// takes the UI lock and updates the model and the widgets together.
 // ---------------------------------------------------------------------------
 
 namespace
@@ -1415,7 +1415,7 @@ static void hosted_sign_out()
 // to the receiver. Without this a hosted session allocates, bills, and fans out
 // to NOTHING -- the node starts a receiver with no outputs, because the outputs
 // live in the start body the allocation returned (BACKPLANE.md:264). Runs on
-// the allocation worker, never the FLTK thread.
+// the allocation worker, never the UI thread.
 static void apply_allocation_to_receiver(const hosted_session& session,
                                          codec source_codec,
                                          const source_geometry& geometry,
@@ -2394,7 +2394,7 @@ static void deallocate_held_session(const hosted_config& hosted,
 // All of it blocks (joins, HTTP), so -- like every other hosted action -- it
 // runs on a tracked background thread; the UI is only ever touched through the
 // thread-safe setters. The joins live on that worker too: the sender and the
-// ramp both report through setters that take the FLTK lock, so joining either
+// ramp both report through setters that take the UI lock, so joining either
 // from the UI thread would wait on itself.
 static void hosted_end_session()
 {
@@ -3039,8 +3039,8 @@ auto main(int argc, char** argv) -> int
   g_session->bind(table);
   bind_app_verbs(table);
 
-  // The front end is a build choice: main only knows the interface it returns.
-  auto ui = make_ui(table, [] { start_bond_calibration(); });
+  auto ui = std::make_unique<qt_user_interface>(
+      &table, [] { start_bond_calibration(); });
   ctx.ui = ui.get();
   ctx.ui->init_ui();
   ctx.ui->set_ndi_available(ndi_available);
@@ -3176,7 +3176,7 @@ auto main(int argc, char** argv) -> int
   // Auto-save on clean exit so the latest values persist without a click.
   save_settings_to_disk();
 
-  // Tear down in reverse dependency order before the FLTK ui goes out of
+  // Tear down in reverse dependency order before the UI goes out of
   // scope. Each component drains its own threads / callbacks.
   stop();
   ctx.lib.preview_running = false;
@@ -3192,11 +3192,11 @@ auto main(int argc, char** argv) -> int
   }
   // Tell the background hosted workers (the E3 reattach retry and the E4
   // poll) that the app is leaving, then join them: neither may call
-  // transport_log()/ctx.ui once the FLTK ui is destroyed below.
+  // transport_log()/ctx.ui once the UI is destroyed below.
   g_shutdown.store(true, std::memory_order_release);
   stop_hosted_watchdog();
   // Join any in-flight receiver-control POSTs and the upload probe before the
-  // FLTK ui is destroyed so a worker cannot call transport_log()/ctx.ui after
+  // UI is destroyed so a worker cannot call transport_log()/ctx.ui after
   // teardown.
   join_control_threads();
   stop_upload_probe();

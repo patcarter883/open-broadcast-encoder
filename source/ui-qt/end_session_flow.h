@@ -21,7 +21,7 @@
 // live sender leaves a receiver taken down mid-stream and nothing to point the
 // encoder at.
 //
-// Header-only and free of FLTK/libRIST/GStreamer, so the enable rule, the
+// Header-only and free of libRIST/GStreamer, so the enable rule, the
 // two-click arm and the ordering are pinned by tests with no UI, no sender and
 // no portal.
 #pragma once
@@ -64,7 +64,7 @@ public:
     confirmed
   };
 
-  // `now` is a monotonic seconds value (Fl::now() in the UI).
+  // `now` is a monotonic seconds value taken from the UI clock.
   auto click(double now) -> answer
   {
     if (armed_ && now - armed_at_ <= arm_window_seconds) {

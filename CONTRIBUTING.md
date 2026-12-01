@@ -37,7 +37,7 @@ suggests.
 
 ## Practical notes
 
-- Development happens on branch **`v2`** (FLTK UI); `master` is the older
+- Development happens on branch **`v2`** (Qt UI); `master` is the older
   Tauri iteration and is not the target for new work.
 - Keep clang-tidy and the lint/spellcheck CI passing.
 - Never commit compiled binaries — CI rejects ELF/PE/Mach-O files.
