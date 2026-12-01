@@ -4,19 +4,25 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QButtonGroup>
+#include <QComboBox>
 #include <QFile>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMainWindow>
 #include <QMetaObject>
 #include <QPlainTextEdit>
+#include <QPushButton>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabBar>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTextCursor>
+#include <QThread>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -24,6 +30,8 @@
 #include <utility>
 
 #include "ui-qt/qt_user_interface.h"
+
+#include "core/config_patch_json.h"
 
 #ifndef OB_UI_QT
 #  error "the Qt front end is built only into the OB_UI=qt target"
@@ -84,6 +92,15 @@ QPlainTextEdit* add_log(QHBoxLayout* row,
   return edit;
 }
 
+// A combo whose items carry an enum value as their data: -1 means absent.
+void select_combo_data(QComboBox* combo, int value)
+{
+  const int index = combo->findData(value);
+  if (index >= 0) {
+    combo->setCurrentIndex(index);
+  }
+}
+
 // The writers run on arbitrary threads, so the pane is only written by the
 // loop.
 void append_line(QPlainTextEdit* pane, const std::string& msg)
@@ -106,8 +123,10 @@ void append_line(QPlainTextEdit* pane, const std::string& msg)
 }
 }  // namespace
 
-qt_user_interface::qt_user_interface(std::function<void()> measure_all)
-    : measure_all_(std::move(measure_all))
+qt_user_interface::qt_user_interface(core::command_table* commands,
+                                     std::function<void()> measure_all)
+    : commands_(commands)
+    , measure_all_(std::move(measure_all))
 {
 }
 
@@ -218,7 +237,19 @@ void qt_user_interface::build_shell()
   }
   body->addWidget(tabs);
 
-  auto* tiles = new QWidget(content);
+  pages_ = new QStackedWidget(content);
+  pages_->setObjectName(QStringLiteral("pages"));
+  body->addWidget(pages_, 1);
+  QObject::connect(
+      tabs, &QTabBar::currentChanged, pages_, &QStackedWidget::setCurrentIndex);
+
+  auto* status_page = new QWidget(pages_);
+  auto* status_body = new QVBoxLayout(status_page);
+  status_body->setContentsMargins(0, 0, 0, 0);
+  status_body->setSpacing(12);
+  pages_->addWidget(status_page);
+
+  auto* tiles = new QWidget(status_page);
   tiles->setObjectName(QStringLiteral("tiles"));
   auto* tile_row = new QHBoxLayout(tiles);
   tile_row->setContentsMargins(0, 0, 0, 0);
@@ -228,9 +259,9 @@ void qt_user_interface::build_shell()
   tile_rtt_ = add_tile(tile_row, "RTT");
   tile_packets_ = add_tile(tile_row, "Packets");
   tile_retransmit_ = add_tile(tile_row, "Retransmit");
-  body->addWidget(tiles);
+  status_body->addWidget(tiles);
 
-  peers_ = new QTableWidget(0, 1, content);
+  peers_ = new QTableWidget(0, 1, status_page);
   peers_->setObjectName(QStringLiteral("peers"));
   peers_->horizontalHeader()->setVisible(false);
   peers_->verticalHeader()->setVisible(false);
@@ -238,9 +269,9 @@ void qt_user_interface::build_shell()
   peers_->setSelectionMode(QAbstractItemView::NoSelection);
   peers_->setFocusPolicy(Qt::NoFocus);
   peers_->setShowGrid(false);
-  body->addWidget(peers_, 1);
+  status_body->addWidget(peers_, 1);
 
-  auto* log_strip = new QWidget(content);
+  auto* log_strip = new QWidget(status_page);
   log_strip->setObjectName(QStringLiteral("logStrip"));
   log_strip->setMinimumHeight(150);
   auto* log_row = new QHBoxLayout(log_strip);
@@ -248,7 +279,17 @@ void qt_user_interface::build_shell()
   log_row->setSpacing(10);
   transport_log_ = add_log(log_row, "Transport", "transportLog");
   encode_log_ = add_log(log_row, "Encode", "encodeLog");
-  body->addWidget(log_strip, 2);
+  status_body->addWidget(log_strip, 2);
+
+  auto* input_page = new QWidget(pages_);
+  build_input_pane(input_page);
+  pages_->addWidget(input_page);
+
+  auto* encode_page = new QWidget(pages_);
+  build_encode_pane(encode_page);
+  pages_->addWidget(encode_page);
+
+  pages_->addWidget(new QWidget(pages_));
 
   root->addWidget(rail);
   root->addWidget(content, 1);
@@ -337,6 +378,337 @@ void qt_user_interface::apply_settings(const input_config&,
 {
 }
 
+void qt_user_interface::build_input_pane(QWidget* page)
+{
+  auto* form = new QFormLayout(page);
+  form->setContentsMargins(0, 0, 0, 0);
+  form->setSpacing(10);
+
+  input_source_ = new QComboBox(page);
+  input_source_->setObjectName(QStringLiteral("inputSource"));
+  struct named_source
+  {
+    const char* label;
+    input_mode mode;
+  };
+  const named_source sources[] = {
+      {"Test Source", input_mode::testsrc},
+      {"MPEG-TS", input_mode::mpegts},
+      {"SDP-RTP", input_mode::sdp},
+      {"NDI", input_mode::ndi},
+      {"OBS Raw", input_mode::raw_local},
+      {"JPEG XS", input_mode::jpegxs_capture},
+  };
+  for (const named_source& source : sources) {
+    input_source_->addItem(QString::fromUtf8(source.label),
+                           static_cast<int>(source.mode));
+  }
+  form->addRow(QStringLiteral("Source"), input_source_);
+
+  input_port_ = new QLineEdit(page);
+  input_port_->setObjectName(QStringLiteral("inputPort"));
+  form->addRow(QStringLiteral("Listen port"), input_port_);
+
+  input_capture_ = new QComboBox(page);
+  input_capture_->setObjectName(QStringLiteral("inputCapture"));
+  form->addRow(QStringLiteral("Capture device"), input_capture_);
+
+  auto* preview = new QPushButton(QStringLiteral("Preview Input"), page);
+  preview->setObjectName(QStringLiteral("previewInput"));
+  form->addRow(QString(), preview);
+
+  input_status_line_ = new QLabel(QStringLiteral("not started"), page);
+  input_status_line_->setObjectName(QStringLiteral("inputStatusLine"));
+  form->addRow(QStringLiteral("Input"), input_status_line_);
+
+  QObject::connect(input_source_,
+                   &QComboBox::currentIndexChanged,
+                   page,
+                   [this]
+                   {
+                     if (loading_ || input_source_->currentIndex() < 0) {
+                       return;
+                     }
+                     const auto mode = static_cast<input_mode>(
+                         input_source_->currentData().toInt());
+                     if (model_.selected_input_mode.has_value()
+                         && *model_.selected_input_mode == mode)
+                     {
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.selected_input_mode = mode;
+                     dispatch_field(patch);
+                   });
+
+  QObject::connect(
+      input_port_,
+      &QLineEdit::editingFinished,
+      page,
+      [this]
+      {
+        if (loading_) {
+          return;
+        }
+        const std::string text = input_port_->text().trimmed().toStdString();
+        if (model_.listen_port.has_value() && *model_.listen_port == text) {
+          return;
+        }
+        core::config_patch patch;
+        patch.listen_port = text;
+        dispatch_field(patch);
+      });
+
+  QObject::connect(input_capture_,
+                   &QComboBox::currentIndexChanged,
+                   page,
+                   [this]
+                   {
+                     if (loading_ || input_capture_->currentIndex() < 0) {
+                       return;
+                     }
+                     const std::string address =
+                         input_capture_->currentData().toString().toStdString();
+                     if (address.empty()
+                         || (model_.capture_address.has_value()
+                             && *model_.capture_address == address))
+                     {
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.capture_address = address;
+                     dispatch_field(patch);
+                   });
+
+  QObject::connect(preview,
+                   &QPushButton::clicked,
+                   page,
+                   [this]
+                   {
+                     if (commands_ != nullptr) {
+                       static_cast<void>(commands_->dispatch(
+                           {core::verb::preview_start, {}}));
+                     }
+                   });
+
+  apply_lock_state();
+}
+
+void qt_user_interface::build_encode_pane(QWidget* page)
+{
+  auto* form = new QFormLayout(page);
+  form->setContentsMargins(0, 0, 0, 0);
+  form->setSpacing(10);
+
+  encode_codec_ = new QComboBox(page);
+  encode_codec_->setObjectName(QStringLiteral("encodeCodec"));
+  encode_codec_->addItem(QStringLiteral("H264"), static_cast<int>(codec::h264));
+  encode_codec_->addItem(QStringLiteral("H265"), static_cast<int>(codec::h265));
+  encode_codec_->addItem(QStringLiteral("AV1"), static_cast<int>(codec::av1));
+  form->addRow(QStringLiteral("Send as"), encode_codec_);
+
+  encode_encoder_ = new QComboBox(page);
+  encode_encoder_->setObjectName(QStringLiteral("encodeEncoder"));
+  encode_encoder_->addItem(QStringLiteral("AMD"),
+                           static_cast<int>(encoder::amd));
+  encode_encoder_->addItem(QStringLiteral("NVENC"),
+                           static_cast<int>(encoder::nvenc));
+  encode_encoder_->addItem(QStringLiteral("QSV"),
+                           static_cast<int>(encoder::qsv));
+  encode_encoder_->addItem(QStringLiteral("Software"),
+                           static_cast<int>(encoder::software));
+  form->addRow(QStringLiteral("Encoder"), encode_encoder_);
+
+  encode_bitrate_ = new QLineEdit(page);
+  encode_bitrate_->setObjectName(QStringLiteral("encodeBitrate"));
+  form->addRow(QStringLiteral("Bitrate (kbit/s)"), encode_bitrate_);
+
+  encode_scaling_ = new QComboBox(page);
+  encode_scaling_->setObjectName(QStringLiteral("encodeScaling"));
+  encode_scaling_->addItem(QStringLiteral("Local"),
+                           static_cast<int>(bitrate_source::local));
+  encode_scaling_->addItem(QStringLiteral("Remote OOB"),
+                           static_cast<int>(bitrate_source::remote_oob));
+  form->addRow(QStringLiteral("Scaling source"), encode_scaling_);
+
+  QObject::connect(encode_codec_,
+                   &QComboBox::currentIndexChanged,
+                   page,
+                   [this]
+                   {
+                     if (loading_) {
+                       return;
+                     }
+                     const auto value = static_cast<codec>(
+                         encode_codec_->currentData().toInt());
+                     if (model_.selected_codec.has_value()
+                         && *model_.selected_codec == value) {
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.selected_codec = value;
+                     dispatch_field(patch);
+                   });
+
+  QObject::connect(encode_encoder_,
+                   &QComboBox::currentIndexChanged,
+                   page,
+                   [this]
+                   {
+                     if (loading_) {
+                       return;
+                     }
+                     const auto value = static_cast<encoder>(
+                         encode_encoder_->currentData().toInt());
+                     if (model_.selected_encoder.has_value()
+                         && *model_.selected_encoder == value) {
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.selected_encoder = value;
+                     dispatch_field(patch);
+                   });
+
+  QObject::connect(encode_bitrate_,
+                   &QLineEdit::editingFinished,
+                   page,
+                   [this]
+                   {
+                     if (loading_) {
+                       return;
+                     }
+                     bool ok = false;
+                     const int kbps =
+                         encode_bitrate_->text().trimmed().toInt(&ok);
+                     if (!ok
+                         || (model_.bitrate_kbps.has_value()
+                             && *model_.bitrate_kbps == kbps)) {
+                       populate_panes(model_);
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.bitrate_kbps = kbps;
+                     dispatch_field(patch);
+                   });
+
+  QObject::connect(encode_scaling_,
+                   &QComboBox::currentIndexChanged,
+                   page,
+                   [this]
+                   {
+                     if (loading_) {
+                       return;
+                     }
+                     const auto value = static_cast<bitrate_source>(
+                         encode_scaling_->currentData().toInt());
+                     if (model_.scaling_source.has_value()
+                         && *model_.scaling_source == value) {
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.scaling_source = value;
+                     dispatch_field(patch);
+                   });
+
+  apply_lock_state();
+}
+
+void qt_user_interface::set_config(const core::config_patch& current)
+{
+  model_ = current;
+  if (window_ == nullptr) {
+    return;
+  }
+  if (QThread::currentThread() != window_->thread()) {
+    QMetaObject::invokeMethod(
+        window_.get(),
+        [this, current] { populate_panes(current); },
+        Qt::QueuedConnection);
+    return;
+  }
+  populate_panes(current);
+}
+
+void qt_user_interface::populate_panes(const core::config_patch& current)
+{
+  loading_ = true;
+  if (input_source_ != nullptr && current.selected_input_mode.has_value()) {
+    select_combo_data(input_source_,
+                      static_cast<int>(*current.selected_input_mode));
+  }
+  if (input_port_ != nullptr && current.listen_port.has_value()) {
+    input_port_->setText(QString::fromStdString(*current.listen_port));
+  }
+  if (input_capture_ != nullptr && current.capture_address.has_value()) {
+    const QString address = QString::fromStdString(*current.capture_address);
+    int index = input_capture_->findData(address);
+    if (index < 0) {
+      const QString label = current.capture_name.has_value()
+          ? QString::fromStdString(*current.capture_name)
+          : address;
+      input_capture_->addItem(label, address);
+      index = input_capture_->count() - 1;
+    }
+    input_capture_->setCurrentIndex(index);
+  }
+  if (encode_codec_ != nullptr && current.selected_codec.has_value()) {
+    select_combo_data(encode_codec_, static_cast<int>(*current.selected_codec));
+  }
+  if (encode_encoder_ != nullptr && current.selected_encoder.has_value()) {
+    select_combo_data(encode_encoder_,
+                      static_cast<int>(*current.selected_encoder));
+  }
+  if (encode_bitrate_ != nullptr && current.bitrate_kbps.has_value()) {
+    encode_bitrate_->setText(QString::number(*current.bitrate_kbps));
+  }
+  if (encode_scaling_ != nullptr && current.scaling_source.has_value()) {
+    select_combo_data(encode_scaling_,
+                      static_cast<int>(*current.scaling_source));
+  }
+  loading_ = false;
+}
+
+// One field per patch, through the table; a refusal puts the widget back.
+void qt_user_interface::dispatch_field(const core::config_patch& patch)
+{
+  if (loading_ || commands_ == nullptr) {
+    return;
+  }
+  const bool accepted = commands_->dispatch(
+      {core::verb::apply_config_patch, core::config_patch_to_json(patch)});
+  if (!accepted) {
+    populate_panes(model_);
+  }
+}
+
+// The session's rules, reflected: the pane never re-enforces them.
+void qt_user_interface::apply_lock_state()
+{
+  const bool idle = session_idle_;
+  const QString fixed =
+      QStringLiteral("Stop the session to change this setting.");
+  QWidget* const fixed_fields[] = {input_source_,
+                                   input_port_,
+                                   input_capture_,
+                                   encode_codec_,
+                                   encode_encoder_,
+                                   encode_scaling_};
+  for (QWidget* field : fixed_fields) {
+    if (field != nullptr) {
+      field->setEnabled(idle);
+      field->setToolTip(idle ? QString() : fixed);
+    }
+  }
+  if (encode_bitrate_ != nullptr) {
+    const bool locked = !idle && rate_owner_ != "local";
+    encode_bitrate_->setEnabled(!locked);
+    encode_bitrate_->setToolTip(
+        locked ? QStringLiteral("The receiver sets the rate while streaming "
+                                "(rate_owner is not local).")
+               : QString());
+  }
+}
+
 void qt_user_interface::set_encode_state(const std::string& text,
                                          bool is_failed)
 {
@@ -385,6 +757,10 @@ void qt_user_interface::set_status(const core::status_snapshot& status)
             QString::number(static_cast<qulonglong>(sample.packets_sum)));
         tile_retransmit_->setText(
             QString::number(static_cast<qulonglong>(sample.retransmitted_sum)));
+        // The status document is the only place the session state is read.
+        session_idle_ = sample.state == core::link_state::idle;
+        rate_owner_ = sample.rate_owner;
+        apply_lock_state();
       },
       Qt::QueuedConnection);
 }
@@ -448,7 +824,17 @@ void qt_user_interface::request_close()
   }
 }
 
-void qt_user_interface::set_input_status(const std::string&) {}
+void qt_user_interface::set_input_status(const std::string& text)
+{
+  if (input_status_line_ == nullptr) {
+    return;
+  }
+  const QString line = QString::fromStdString(text);
+  QMetaObject::invokeMethod(
+      input_status_line_,
+      [this, line] { input_status_line_->setText(line); },
+      Qt::QueuedConnection);
+}
 
 void qt_user_interface::set_bridge_discovered(const std::string&,
                                               const std::string&,
@@ -480,10 +866,31 @@ void qt_user_interface::set_hosted_session_held(bool) {}
 void qt_user_interface::set_stream_stopped() {}
 
 void qt_user_interface::set_capture_sources(
-    const std::vector<std::pair<std::string, std::string>>&,
+    const std::vector<std::pair<std::string, std::string>>& sources,
     const std::string&,
     bool)
 {
+  if (input_capture_ == nullptr) {
+    return;
+  }
+  const std::vector<std::pair<std::string, std::string>> found = sources;
+  QMetaObject::invokeMethod(
+      input_capture_,
+      [this, found]
+      {
+        const QString keep = input_capture_->currentData().toString();
+        loading_ = true;
+        input_capture_->clear();
+        for (const auto& [address, label] : found) {
+          input_capture_->addItem(QString::fromStdString(label),
+                                  QString::fromStdString(address));
+        }
+        if (!keep.isEmpty()) {
+          select_combo_data(input_capture_, input_capture_->findData(keep));
+        }
+        loading_ = false;
+      },
+      Qt::QueuedConnection);
 }
 
 void qt_user_interface::set_encoder_target(const std::string&) {}

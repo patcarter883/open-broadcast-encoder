@@ -1328,6 +1328,47 @@ void user_interface::apply_settings(const input_config& input_c,
   layout();
 }
 
+// The pane model: the same widgets apply_settings fills at startup, and no
+// dispatch -- setting a widget here is not an edit.
+void user_interface::set_config(const core::config_patch& current)
+{
+  if (current.selected_input_mode.has_value()) {
+    select_choice_by_userdata(choice_input_protocol,
+                              static_cast<long>(*current.selected_input_mode));
+  }
+  if (current.listen_port.has_value()) {
+    input_listen_port->value(current.listen_port->c_str());
+  }
+  if (current.capture_address.has_value()) {
+    const Fl_Menu_Item* menu = choice_capture_input->menu();
+    for (int i = 0; menu != nullptr && menu[i].text != nullptr; ++i) {
+      const auto* address = static_cast<const char*>(menu[i].user_data());
+      if (address != nullptr && *current.capture_address == address) {
+        choice_capture_input->value(i);
+        break;
+      }
+    }
+  }
+  if (current.selected_codec.has_value()) {
+    select_choice_by_userdata(choice_codec,
+                              static_cast<long>(*current.selected_codec));
+  }
+  if (current.selected_encoder.has_value()) {
+    select_choice_by_userdata(choice_encoder,
+                              static_cast<long>(*current.selected_encoder));
+  }
+  if (current.bitrate_kbps.has_value()) {
+    input_encode_bitrate->value(std::to_string(*current.bitrate_kbps).c_str());
+  }
+  if (current.scaling_source.has_value()) {
+    select_choice_by_userdata(choice_bitrate_source,
+                              static_cast<long>(*current.scaling_source));
+  }
+  if (current.rist_address.has_value()) {
+    input_rist_address->value(current.rist_address->c_str());
+  }
+}
+
 // ---- Bridge (LAN) state writable from a background thread ------------------
 // Every worker-driven UI write goes through one of these: the bridge actions
 // run on a tracked thread (bridge::discover() blocks by design), so neither the

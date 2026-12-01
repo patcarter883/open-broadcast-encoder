@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/session.h"
 #include "core/status.h"
 #include "lib/lib.h"
 
@@ -61,6 +62,9 @@ public:
                               const std::string& encoder_name,
                               const bridge_control_config& bridge_c,
                               const hosted_config& hosted_c) = 0;
+  // Every field set is the current configuration; a patch carries only what
+  // changed. Populates the widgets without dispatching anything back.
+  virtual void set_config(const core::config_patch& current) = 0;
   // Show the encode lifecycle state. Safe to call from a non-UI thread: takes
   // the FLTK lock for the widget write and, when is_failed, presents the
   // buttons as stopped (Start available, Stop inactive) because the send loop

@@ -77,6 +77,7 @@ public:
                       const std::string& encoder_name,
                       const bridge_control_config& bridge_c,
                       const hosted_config& hosted_c) override;
+  void set_config(const core::config_patch& current) override;
   void set_encode_state(const std::string& text, bool is_failed) override;
   void set_input_status(const std::string& text) override;
   void set_bridge_discovered(const std::string& uid,

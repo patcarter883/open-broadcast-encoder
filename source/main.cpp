@@ -2922,6 +2922,34 @@ static void preview_stop()
   }
 }
 
+// Every field set: the configuration a pane's widgets are populated from.
+static auto config_snapshot() -> core::config_patch
+{
+  core::config_patch patch;
+  patch.selected_input_mode = ctx.lib.input_cfg.selected_input_mode;
+  patch.selected_input = ctx.lib.input_cfg.selected_input;
+  patch.listen_port = ctx.lib.input_cfg.listen_port;
+  patch.mpegts_alignment =
+      ctx.lib.encode_cfg.mpegts_alignment.load(std::memory_order_relaxed);
+  patch.capture_address = ctx.lib.input_cfg.capture_address;
+  patch.capture_name = ctx.lib.input_cfg.capture_name;
+  patch.selected_codec = ctx.lib.encode_cfg.selected_codec;
+  patch.selected_encoder = ctx.lib.encode_cfg.selected_encoder;
+  patch.bitrate_kbps =
+      ctx.lib.encode_cfg.bitrate.load(std::memory_order_relaxed);
+  patch.scaling_source =
+      ctx.lib.encode_cfg.scaling_source.load(std::memory_order_relaxed);
+  patch.rist_address = ctx.lib.output_cfg.address;
+  patch.backplane_url = ctx.lib.hosted.backplane_url;
+  patch.encoder_name = ctx.lib.encoder_name;
+  patch.encrypt_wan_leg = ctx.lib.bridge_ctl.encrypt_wan_leg;
+  patch.bridge_address = ctx.lib.bridge_ctl.address;
+  patch.bridge_listen_url = ctx.lib.bridge_ctl.listen_url;
+  patch.bridge_forward_to = ctx.lib.bridge_ctl.forward_to;
+  patch.bridge_interface = ctx.lib.bridge_ctl.interface_name;
+  return patch;
+}
+
 static auto apply_config_patch(const std::string& text) -> bool
 {
   const std::optional<core::config_patch> patch =
@@ -2931,8 +2959,12 @@ static auto apply_config_patch(const std::string& text) -> bool
   }
   const core::apply_result result = g_session->apply(*patch);
   // Accepted when a field landed: a patch of nothing but refusals did not.
-  return result.changed
+  const bool accepted = result.changed
       || result.refused.size() < core::config_patch_field_count(*patch);
+  if (accepted && ctx.ui != nullptr) {
+    ctx.ui->set_config(config_snapshot());
+  }
+  return accepted;
 }
 
 // A verb whose action cannot fail takes whatever argument the pane sent.
@@ -3073,6 +3105,8 @@ auto main(int argc, char** argv) -> int
                            ctx.lib.bridge_ctl,
                            ctx.lib.hosted);
   }
+  // The panes state what was restored, not the built-in defaults.
+  ctx.ui->set_config(config_snapshot());
   // The pane states the restored figure, or that it describes another address.
   refresh_upload_display();
 

@@ -8,20 +8,29 @@
 #include <string>
 #include <vector>
 
+#include "core/commands.h"
+#include "core/session.h"
 #include "ui/ui_interface.h"
 
 class QApplication;
+class QComboBox;
 class QLabel;
+class QLineEdit;
 class QMainWindow;
 class QPlainTextEdit;
+class QPushButton;
+class QStackedWidget;
 class QTableWidget;
 class QToolButton;
+class QWidget;
 
 // The Qt front end: the same contract as the FLTK console, in a QApplication.
 class qt_user_interface final : public ui_interface
 {
 public:
-  explicit qt_user_interface(std::function<void()> measure_all = {});
+  // `commands` is main's one table: every pane edit dispatches through it.
+  explicit qt_user_interface(core::command_table* commands,
+                             std::function<void()> measure_all = {});
   ~qt_user_interface() override;
 
   void post(std::function<void()> task) override;
@@ -57,6 +66,7 @@ public:
                       const std::string& encoder_name,
                       const bridge_control_config& bridge_c,
                       const hosted_config& hosted_c) override;
+  void set_config(const core::config_patch& current) override;
   void set_encode_state(const std::string& text, bool is_failed) override;
   void set_input_status(const std::string& text) override;
   void set_bridge_discovered(const std::string& uid,
@@ -101,10 +111,18 @@ public:
 
 private:
   void build_shell();
+  void build_input_pane(QWidget* page);
+  void build_encode_pane(QWidget* page);
   void apply_theme();
+  void populate_panes(const core::config_patch& current);
+  // One field per patch, through the table; a refusal puts the widget back.
+  void dispatch_field(const core::config_patch& patch);
+  void apply_lock_state();
 
+  core::command_table* commands_ = nullptr;
   std::unique_ptr<QApplication> app_;
   std::unique_ptr<QMainWindow> window_;
+  QStackedWidget* pages_ = nullptr;
   QLabel* state_chip_ = nullptr;
   QLabel* status_message_ = nullptr;
   QLabel* tile_bandwidth_ = nullptr;
@@ -116,5 +134,19 @@ private:
   QToolButton* uplinks_button_ = nullptr;
   QPlainTextEdit* transport_log_ = nullptr;
   QPlainTextEdit* encode_log_ = nullptr;
+  QComboBox* input_source_ = nullptr;
+  QLineEdit* input_port_ = nullptr;
+  QComboBox* input_capture_ = nullptr;
+  QLabel* input_status_line_ = nullptr;
+  QComboBox* encode_codec_ = nullptr;
+  QComboBox* encode_encoder_ = nullptr;
+  QLineEdit* encode_bitrate_ = nullptr;
+  QComboBox* encode_scaling_ = nullptr;
+  // The configuration the widgets show; a patch compares against it.
+  core::config_patch model_;
+  // Set while the widgets are written from the model, so no edit is inferred.
+  bool loading_ = false;
+  bool session_idle_ = true;
+  std::string rate_owner_;
   std::function<void()> measure_all_;
 };

@@ -239,7 +239,8 @@ ${CMAKE_CURRENT_LIST_DIR}/external)
 if(OB_UI STREQUAL "qt")
   add_executable(qt_ui_smoke
     ${OB_UI_QT_DIR}/qt_ui_smoke.cpp
-    ${OB_UI_QT_DIR}/qt_user_interface.cpp)
+    ${OB_UI_QT_DIR}/qt_user_interface.cpp
+    ${OB_UI_QT_DIR}/qt_ui_factory.cpp)
   target_compile_definitions(qt_ui_smoke PRIVATE OB_UI_QT)
   target_compile_features(qt_ui_smoke PRIVATE cxx_std_20)
   target_include_directories(qt_ui_smoke PRIVATE ${CMAKE_CURRENT_LIST_DIR}/source)
