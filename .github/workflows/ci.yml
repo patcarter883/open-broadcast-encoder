@@ -155,7 +155,10 @@ jobs:
     - name: Report the toolchain
       run: |
         pkg-config --modversion gstreamer-1.0
-        pkg-config --modversion Qt6Widgets
+        # Qt 6 ships CMake config files, not a pkg-config module: asking
+        # pkg-config for Qt6Widgets fails and, under `set -e`, takes the job
+        # down before it builds anything. The configure step's
+        # find_package(Qt6 REQUIRED) is the real assertion.
         dpkg-query -W -f='qt6-base-dev ${Version}\n' qt6-base-dev
         cmake --version | head -1
         g++ --version | head -1
