@@ -154,14 +154,13 @@ jobs:
 
     - name: Report the toolchain
       run: |
-        pkg-config --modversion gstreamer-1.0
-        # Qt 6 ships CMake config files, not a pkg-config module: asking
-        # pkg-config for Qt6Widgets fails and, under `set -e`, takes the job
-        # down before it builds anything. The configure step's
-        # find_package(Qt6 REQUIRED) is the real assertion.
-        dpkg-query -W -f='qt6-base-dev ${Version}\n' qt6-base-dev
-        cmake --version | head -1
-        g++ --version | head -1
+        # A diagnostic step must never gate the build: every line reports and
+        # moves on. The real assertions are find_package(Qt6) and the build.
+        pkg-config --modversion gstreamer-1.0 || true
+        dpkg-query -W -f='qt6-base-dev ${Version}\n' qt6-base-dev 2>/dev/null || \
+          echo "qt6-base-dev: no dpkg entry under that name"
+        cmake --version | head -1 || true
+        g++ --version | head -1 || true
 
     - name: Install vcpkg
       uses: friendlyanon/setup-vcpkg@v1
