@@ -172,14 +172,25 @@ auto read_field(std::string_view key,
     }
     std::vector<core::leg_weight> legs;
     for (const json& item : value) {
-      if (!item.is_object() || item.size() != 2 || !item.contains("name")
-          || !item.contains("fixed_weight") || !item["name"].is_string()
-          || !item["fixed_weight"].is_number_integer())
+      // One or two keys only: a name, and optionally the weight it sets.
+      if (!item.is_object() || item.size() > 2 || !item.contains("name")
+          || !item["name"].is_string())
       {
         return false;
       }
-      legs.push_back(
-          {item["name"].get<std::string>(), item["fixed_weight"].get<int>()});
+      core::leg_weight leg {item["name"].get<std::string>(), std::nullopt};
+      if (item.size() == 2) {
+        if (!item.contains("fixed_weight")
+            || !item["fixed_weight"].is_number_integer()) {
+          return false;
+        }
+        const int weight = item["fixed_weight"].get<int>();
+        if (weight < 1) {
+          return false;
+        }
+        leg.fixed_weight = weight;
+      }
+      legs.push_back(std::move(leg));
     }
     out.uplinks = std::move(legs);
     return true;
@@ -273,7 +284,11 @@ auto config_patch_to_json(const config_patch& patch) -> std::string
   if (patch.uplinks.has_value()) {
     json legs = json::array();
     for (const core::leg_weight& leg : *patch.uplinks) {
-      legs.push_back({{"name", leg.name}, {"fixed_weight", leg.fixed_weight}});
+      json entry = {{"name", leg.name}};
+      if (leg.fixed_weight.has_value()) {
+        entry["fixed_weight"] = *leg.fixed_weight;
+      }
+      legs.push_back(std::move(entry));
     }
     out["uplinks"] = std::move(legs);
   }

@@ -120,6 +120,7 @@ public:
   std::vector<std::string> capture_label_storage;
   std::vector<std::string> capture_address_storage;
   void edit_uplinks() override;
+  void set_adapter_roster(const std::vector<ui_adapter>& adapters) override;
   void set_uplinks_allowed(bool allowed, std::string reason) override;
   bool uplinks_allowed_ = true;
   void lock() override;

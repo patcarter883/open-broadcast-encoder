@@ -15,11 +15,11 @@
 namespace core
 {
 
-// One configured leg's share of the bond, as a patch names it.
+// One leg a patch names: a weight present sets or adds it, absent removes it.
 struct leg_weight
 {
   std::string name;  // the adapter name uplink::config::name carries
-  int fixed_weight = 100;
+  std::optional<int> fixed_weight;
 };
 
 struct config_patch

@@ -331,6 +331,12 @@ void user_interface::edit_uplinks()
   refresh_uplinks_label();
 }
 
+void user_interface::set_adapter_roster(const std::vector<ui_adapter>& adapters)
+{
+  // The console's picker still reads net::list() itself; the Qt pane uses this.
+  (void)adapters;
+}
+
 void user_interface::set_uplinks_allowed(bool allowed, std::string reason)
 {
   if (btn_uplinks == nullptr || uplinks_allowed_ == allowed) {

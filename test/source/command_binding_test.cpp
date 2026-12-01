@@ -350,26 +350,199 @@ TEST_CASE("a bond weight round trips and lands on the named leg")
   CHECK(mine.output_cfg.uplinks[1].fixed_weight == 100);
 }
 
-TEST_CASE("a bond weight for a leg no adapter carries is refused")
+TEST_CASE("a bond weight below one is refused and nothing changes")
 {
   library mine;
   mine.output_cfg.uplinks = {{"wan-1", 100}};
   counter saved;
   core::session one {mine, std::ref(saved)};
 
-  core::config_patch unknown;
-  unknown.uplinks.emplace();
-  unknown.uplinks->push_back({"wan-9", 120});
-  const core::apply_result refused = one.apply(unknown);
-  CHECK_FALSE(refused.changed);
-  CHECK_FALSE(refused.refused.empty());
-  CHECK(mine.output_cfg.uplinks[0].fixed_weight == 100);
-
   core::config_patch zero;
   zero.uplinks.emplace();
   zero.uplinks->push_back({"wan-1", 0});
   const core::apply_result floored = one.apply(zero);
   CHECK_FALSE(floored.changed);
-  CHECK_FALSE(floored.refused.empty());
+  CHECK_FALSE(floored.persisted);
+  CHECK(floored.refused == std::vector<std::string> {"uplinks"});
+  CHECK(saved.calls == 0);
+  CHECK(mine.output_cfg.uplinks.size() == 1);
   CHECK(mine.output_cfg.uplinks[0].fixed_weight == 100);
+}
+
+TEST_CASE("a leg is appended by patch and persisted once")
+{
+  library lib;
+  lib.output_cfg.uplinks = {{"wan-1", 100}};
+  counter saved;
+  fake_host host;
+  core::session session {lib, std::ref(saved), &host};
+  core::command_table table;
+  session.bind(table);
+  table.bind(core::verb::apply_config_patch,
+             [&session](const std::string& arg)
+             { return apply_patch(session, arg); });
+
+  CHECK(
+      table.dispatch({core::verb::apply_config_patch,
+                      R"({"uplinks":[{"name":"wan-2","fixed_weight":80}]})"}));
+
+  REQUIRE(lib.output_cfg.uplinks.size() == 2);
+  CHECK(lib.output_cfg.uplinks[1].name == "wan-2");
+  CHECK(lib.output_cfg.uplinks[1].fixed_weight == 80);
+  CHECK(lib.output_cfg.uplinks[0].fixed_weight == 100);
+  CHECK(saved.calls == 1);
+}
+
+TEST_CASE("a leg is erased by patch and persisted once")
+{
+  library lib;
+  lib.output_cfg.uplinks = {{"wan-1", 100}, {"wan-2", 80}};
+  counter saved;
+  fake_host host;
+  core::session session {lib, std::ref(saved), &host};
+  core::command_table table;
+  session.bind(table);
+  table.bind(core::verb::apply_config_patch,
+             [&session](const std::string& arg)
+             { return apply_patch(session, arg); });
+
+  CHECK(table.dispatch(
+      {core::verb::apply_config_patch, R"({"uplinks":[{"name":"wan-1"}]})"}));
+
+  REQUIRE(lib.output_cfg.uplinks.size() == 1);
+  CHECK(lib.output_cfg.uplinks[0].name == "wan-2");
+  CHECK(lib.output_cfg.uplinks[0].fixed_weight == 80);
+  CHECK(saved.calls == 1);
+}
+
+TEST_CASE("removing the last leg is refused and nothing changes")
+{
+  library lib;
+  lib.output_cfg.uplinks = {{"wan-1", 100}};
+  counter saved;
+  fake_host host;
+  core::session session {lib, std::ref(saved), &host};
+  core::command_table table;
+  session.bind(table);
+  table.bind(core::verb::apply_config_patch,
+             [&session](const std::string& arg)
+             { return apply_patch(session, arg); });
+
+  CHECK_FALSE(table.dispatch(
+      {core::verb::apply_config_patch, R"({"uplinks":[{"name":"wan-1"}]})"}));
+
+  REQUIRE(lib.output_cfg.uplinks.size() == 1);
+  CHECK(lib.output_cfg.uplinks[0].name == "wan-1");
+  CHECK(saved.calls == 0);
+}
+
+TEST_CASE("a patch naming one leg twice is refused and nothing changes")
+{
+  library lib;
+  lib.output_cfg.uplinks = {{"wan-1", 100}};
+  counter saved;
+  core::session session {lib, std::ref(saved)};
+
+  core::config_patch twice;
+  twice.uplinks.emplace();
+  twice.uplinks->push_back({"wan-1", 120});
+  twice.uplinks->push_back({"wan-1", 140});
+  const core::apply_result result = session.apply(twice);
+  CHECK_FALSE(result.changed);
+  CHECK_FALSE(result.persisted);
+  CHECK(result.refused == std::vector<std::string> {"uplinks"});
+  CHECK(saved.calls == 0);
+  CHECK(lib.output_cfg.uplinks[0].fixed_weight == 100);
+}
+
+TEST_CASE("an unknown leg with no weight is refused and nothing changes")
+{
+  library lib;
+  lib.output_cfg.uplinks = {{"wan-1", 100}};
+  counter saved;
+  core::session session {lib, std::ref(saved)};
+
+  core::config_patch gone;
+  gone.uplinks.emplace();
+  gone.uplinks->push_back({"wan-9", std::nullopt});
+  const core::apply_result result = session.apply(gone);
+  CHECK_FALSE(result.changed);
+  CHECK(result.refused == std::vector<std::string> {"uplinks"});
+  CHECK(saved.calls == 0);
+  REQUIRE(lib.output_cfg.uplinks.size() == 1);
+  CHECK(lib.output_cfg.uplinks[0].name == "wan-1");
+}
+
+TEST_CASE("every leg patch is refused while streaming and nothing is touched")
+{
+  for (const char* text : {
+           R"({"uplinks":[{"name":"wan-2","fixed_weight":80}]})",
+           R"({"uplinks":[{"name":"wan-1"}]})",
+           R"({"uplinks":[{"name":"wan-1"},{"name":"wan-2"}]})",
+           R"({"uplinks":[{"name":"wan-1","fixed_weight":140}]})",
+       })
+  {
+    INFO("text: " << text);
+    library lib;
+    lib.output_cfg.uplinks = {{"wan-1", 100}};
+    counter saved;
+    fake_host host;
+    host.current = core::session_state::streaming;
+    core::session session {lib, std::ref(saved), &host};
+    core::command_table table;
+    session.bind(table);
+    table.bind(core::verb::apply_config_patch,
+               [&session](const std::string& arg)
+               { return apply_patch(session, arg); });
+
+    CHECK_FALSE(table.dispatch({core::verb::apply_config_patch, text}));
+    REQUIRE(lib.output_cfg.uplinks.size() == 1);
+    CHECK(lib.output_cfg.uplinks[0].name == "wan-1");
+    CHECK(lib.output_cfg.uplinks[0].fixed_weight == 100);
+    CHECK(saved.calls == 0);
+  }
+}
+
+TEST_CASE("both leg forms survive a round trip and the list counts once")
+{
+  core::config_patch patch;
+  patch.uplinks.emplace();
+  patch.uplinks->push_back({"wan-1", 80});
+  patch.uplinks->push_back({"wan-2", std::nullopt});
+
+  const std::string text = core::config_patch_to_json(patch);
+  const auto back = core::config_patch_from_json(text);
+  REQUIRE(back.has_value());
+  CHECK(core::config_patch_field_count(*back) == 1);
+  REQUIRE(back->uplinks.has_value());
+  REQUIRE(back->uplinks->size() == 2);
+  CHECK((*back->uplinks)[0].name == "wan-1");
+  REQUIRE((*back->uplinks)[0].fixed_weight.has_value());
+  CHECK(*(*back->uplinks)[0].fixed_weight == 80);
+  CHECK((*back->uplinks)[1].name == "wan-2");
+  CHECK_FALSE((*back->uplinks)[1].fixed_weight.has_value());
+
+  const auto bare =
+      core::config_patch_from_json(R"({"uplinks":[{"name":"wan-2"}]})");
+  REQUIRE(bare.has_value());
+  REQUIRE(bare->uplinks.has_value());
+  REQUIRE(bare->uplinks->size() == 1);
+  CHECK_FALSE((*bare->uplinks)[0].fixed_weight.has_value());
+}
+
+TEST_CASE("a leg with weight zero or an extra key is refused")
+{
+  for (const char* bad : {
+           R"({"uplinks":[{"name":"x","fixed_weight":0}]})",
+           R"({"uplinks":[{"name":"x","extra":1}]})",
+           R"({"uplinks":[{"name":1,"fixed_weight":80}]})",
+           R"({"uplinks":[{"name":"x","fixed_weight":"80"}]})",
+           R"({"uplinks":[{"name":"x","fixed_weight":80.5}]})",
+           R"({"uplinks":[{"name":"x","fixed_weight":80,"extra":1}]})",
+           R"({"uplinks":[{"fixed_weight":80}]})",
+       })
+  {
+    INFO("text: " << bad);
+    CHECK_FALSE(core::config_patch_from_json(bad).has_value());
+  }
 }

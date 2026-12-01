@@ -73,6 +73,54 @@ void assign_atomic(const char* name,
   }
 }
 
+// The legs a patch asks for, or nullopt when it is ambiguous or names a leg
+// that is not there: the field is applied whole, so nothing is half-done.
+auto patched_legs(const std::vector<uplink::config>& legs,
+                  const std::vector<core::leg_weight>& patch)
+    -> std::optional<std::vector<uplink::config>>
+{
+  std::vector<uplink::config> next = legs;
+  for (std::size_t i = 0; i < patch.size(); ++i) {
+    const core::leg_weight& leg = patch[i];
+    for (std::size_t j = 0; j < i; ++j) {
+      if (patch[j].name == leg.name) {
+        return std::nullopt;
+      }
+    }
+    const auto at = std::find_if(next.begin(),
+                                 next.end(),
+                                 [&leg](const uplink::config& u)
+                                 { return u.name == leg.name; });
+    if (leg.fixed_weight.has_value()) {
+      if (*leg.fixed_weight < 1) {
+        return std::nullopt;
+      }
+      if (at == next.end()) {
+        next.push_back({leg.name, *leg.fixed_weight});
+      } else {
+        at->fixed_weight = *leg.fixed_weight;
+      }
+    } else if (at == next.end()) {
+      return std::nullopt;
+    } else {
+      next.erase(at);
+    }
+  }
+  return next;
+}
+
+auto same_legs(const std::vector<uplink::config>& one,
+               const std::vector<uplink::config>& other) -> bool
+{
+  return one.size() == other.size()
+      && std::equal(
+             one.begin(),
+             one.end(),
+             other.begin(),
+             [](const uplink::config& a, const uplink::config& b)
+             { return a.name == b.name && a.fixed_weight == b.fixed_weight; });
+}
+
 }  // namespace
 
 namespace core
@@ -221,19 +269,14 @@ auto session::apply(const config_patch& patch) -> apply_result
          result);
 
   if (patch.uplinks.has_value()) {
-    for (const leg_weight& leg : *patch.uplinks) {
-      const auto found = std::find_if(lib_.output_cfg.uplinks.begin(),
-                                      lib_.output_cfg.uplinks.end(),
-                                      [&leg](const uplink::config& u)
-                                      { return u.name == leg.name; });
-      if (!configurable || leg.fixed_weight < 1
-          || found == lib_.output_cfg.uplinks.end())
-      {
-        result.refused.emplace_back("uplinks");
-      } else if (found->fixed_weight != leg.fixed_weight) {
-        found->fixed_weight = leg.fixed_weight;
-        result.changed = true;
-      }
+    const std::optional<std::vector<uplink::config>> next = configurable
+        ? patched_legs(lib_.output_cfg.uplinks, *patch.uplinks)
+        : std::nullopt;
+    if (!next.has_value() || next->empty()) {
+      result.refused.emplace_back("uplinks");
+    } else if (!same_legs(*next, lib_.output_cfg.uplinks)) {
+      lib_.output_cfg.uplinks = *next;
+      result.changed = true;
     }
   }
 

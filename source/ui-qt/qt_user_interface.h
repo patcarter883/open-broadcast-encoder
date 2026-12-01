@@ -107,6 +107,7 @@ public:
   void choose_capture_input(input_config* input_config) override;
   void refresh_capture(FuncPtr refresh_capture_funcptr) override;
   void edit_uplinks() override;
+  void set_adapter_roster(const std::vector<ui_adapter>& adapters) override;
   void set_uplinks_allowed(bool allowed, std::string reason) override;
   void lock() override;
   void unlock() override;

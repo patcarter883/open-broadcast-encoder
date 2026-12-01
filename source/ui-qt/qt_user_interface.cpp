@@ -987,7 +987,7 @@ void qt_user_interface::rebuild_bond_rows()
       auto* edit = new QLineEdit(bond_rows_);
       edit->setObjectName(QStringLiteral("bondWeight"));
       edit->setProperty("leg", QString::fromStdString(leg.name));
-      edit->setText(QString::number(leg.fixed_weight));
+      edit->setText(QString::number(leg.fixed_weight.value_or(0)));
       edit->setEnabled(session_idle_);
       edit->setToolTip(
           session_idle_
@@ -1162,6 +1162,13 @@ void qt_user_interface::set_link_peers(const std::vector<std::string>& rows)
         }
       },
       Qt::QueuedConnection);
+}
+
+void qt_user_interface::set_adapter_roster(
+    const std::vector<ui_adapter>& adapters)
+{
+  // The dialog that reads this roster is the next task; nothing renders it yet.
+  (void)adapters;
 }
 
 void qt_user_interface::set_uplinks_allowed(bool allowed, std::string reason)

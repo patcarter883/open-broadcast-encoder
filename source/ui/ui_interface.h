@@ -16,6 +16,13 @@
 // ui_widgets.h (generated) owns this alias; the contract must not include it.
 using FuncPtr = void (*)();
 
+// One interface a pane may add a leg over, as plain data: no net:: type here.
+struct ui_adapter
+{
+  std::string name;
+  std::string ipv4;
+};
+
 // Everything main.cpp drives the UI through: the contract a front end
 // implements. Every method is safe to call from any thread; the implementation
 // marshals to its UI thread.
@@ -170,6 +177,8 @@ public:
   // chosen one to output_config::uplinks, and removes the selected entry. The
   // model is written in place on the UI thread, so Save Settings persists it.
   virtual void edit_uplinks() = 0;
+  // The adapters a leg could be added over, pushed whenever the set changes.
+  virtual void set_adapter_roster(const std::vector<ui_adapter>& adapters) = 0;
   // A bridged session sends one link, so the picker states why it is closed.
   virtual void set_uplinks_allowed(bool allowed, std::string reason) = 0;
   virtual void lock() = 0;

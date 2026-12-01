@@ -58,6 +58,7 @@
 #include "lib.h"
 #include "ndi_input.h"
 #include "ndi_runtime.h"
+#include "net/adapters.h"
 #include "raw_local.h"
 #include "raw_local_port.h"
 #include "settings/settings.h"
@@ -98,6 +99,46 @@ void request_stop(int)
   g_stop_requested = 1;
 }
 
+// The adapters a leg can be added over, as plain data the UI owns a copy of.
+std::vector<ui_adapter> g_adapter_roster;
+
+auto adapter_roster() -> std::vector<ui_adapter>
+{
+  std::vector<ui_adapter> roster;
+  for (const net::adapter& adapter : net::list()) {
+    roster.push_back({adapter.name, adapter.ipv4});
+  }
+  return roster;
+}
+
+auto same_roster(const std::vector<ui_adapter>& one,
+                 const std::vector<ui_adapter>& other) -> bool
+{
+  if (one.size() != other.size()) {
+    return false;
+  }
+  for (std::size_t i = 0; i < one.size(); ++i) {
+    if (one[i].name != other[i].name || one[i].ipv4 != other[i].ipv4) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Reads the adapter set each tick and posts it only when it has changed.
+void refresh_adapter_roster()
+{
+  if (ctx.ui == nullptr) {
+    return;
+  }
+  std::vector<ui_adapter> next = adapter_roster();
+  if (same_roster(next, g_adapter_roster)) {
+    return;
+  }
+  g_adapter_roster = std::move(next);
+  ctx.ui->set_adapter_roster(g_adapter_roster);
+}
+
 void poll_stop_requested()
 {
   if (g_stop_requested != 0) {
@@ -110,6 +151,7 @@ void poll_stop_requested()
         !bridged,
         "Bonding belongs to the router: a bridged session sends one link from "
         "this encoder.");
+    refresh_adapter_roster();
   }
 }
 }  // namespace
@@ -3052,6 +3094,7 @@ auto main(int argc, char** argv) -> int
   ctx.ui = ui.get();
   ctx.ui->init_ui();
   ctx.ui->set_ndi_available(ndi_available);
+  refresh_adapter_roster();
   if (!ndi_available) {
     ctx.ui->transport_log_append(
         "NDI runtime not installed; install it from ndi.video to enable NDI "
