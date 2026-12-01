@@ -443,6 +443,17 @@ jobs:
           cd build-win
           cpack -G ZIP
           pkg="$(ls -1 ./*.zip | head -n1)"
+          # Two whole prefixes are copied into the package, which drags in
+          # unrelated MSYS2 libraries (llama.cpp, openblas, python, Qt6Designer):
+          # 260 MB of DLLs nothing in the payload can load. Prune by reachability
+          # before shipping.
+          stage="$(mktemp -d)"
+          unzip -q "${pkg}" -d "${stage}"
+          payload="$(find "${stage}" -maxdepth 1 -mindepth 1 -type d | head -n1)"
+          ../tools/prune-windows-payload.sh "${payload}"
+          rm -f "${pkg}"
+          ( cd "${stage}" && zip -qr "${OLDPWD}/${pkg}" . )
+          rm -rf "${stage}"
           VERSION="${GITHUB_REF_NAME#v}"
           if [ "${VERSION}" = "${GITHUB_REF_NAME}" ]; then
             VERSION="0.0.0-dev+${GITHUB_SHA::8}"
