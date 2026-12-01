@@ -166,6 +166,24 @@ auto read_field(std::string_view key,
   if (key == "bridge_interface") {
     return take_string(value, out.bridge_interface);
   }
+  if (key == "uplinks") {
+    if (!value.is_array()) {
+      return false;
+    }
+    std::vector<core::leg_weight> legs;
+    for (const json& item : value) {
+      if (!item.is_object() || item.size() != 2 || !item.contains("name")
+          || !item.contains("fixed_weight") || !item["name"].is_string()
+          || !item["fixed_weight"].is_number_integer())
+      {
+        return false;
+      }
+      legs.push_back(
+          {item["name"].get<std::string>(), item["fixed_weight"].get<int>()});
+    }
+    out.uplinks = std::move(legs);
+    return true;
+  }
   return false;
 }
 
@@ -252,6 +270,13 @@ auto config_patch_to_json(const config_patch& patch) -> std::string
   if (patch.bridge_interface.has_value()) {
     out["bridge_interface"] = *patch.bridge_interface;
   }
+  if (patch.uplinks.has_value()) {
+    json legs = json::array();
+    for (const core::leg_weight& leg : *patch.uplinks) {
+      legs.push_back({{"name", leg.name}, {"fixed_weight", leg.fixed_weight}});
+    }
+    out["uplinks"] = std::move(legs);
+  }
 
   return out.dump();
 }
@@ -277,6 +302,7 @@ auto config_patch_field_count(const config_patch& patch) -> std::size_t
   count += patch.bridge_listen_url.has_value() ? 1 : 0;
   count += patch.bridge_forward_to.has_value() ? 1 : 0;
   count += patch.bridge_interface.has_value() ? 1 : 0;
+  count += patch.uplinks.has_value() ? 1 : 0;
   return count;
 }
 

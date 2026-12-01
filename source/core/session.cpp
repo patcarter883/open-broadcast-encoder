@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Pat Carter
 
+#include <algorithm>
 #include <charconv>
 #include <utility>
 
@@ -218,6 +219,23 @@ auto session::apply(const config_patch& patch) -> apply_result
          lib_.bridge_ctl.interface_name,
          configurable,
          result);
+
+  if (patch.uplinks.has_value()) {
+    for (const leg_weight& leg : *patch.uplinks) {
+      const auto found = std::find_if(lib_.output_cfg.uplinks.begin(),
+                                      lib_.output_cfg.uplinks.end(),
+                                      [&leg](const uplink::config& u)
+                                      { return u.name == leg.name; });
+      if (!configurable || leg.fixed_weight < 1
+          || found == lib_.output_cfg.uplinks.end())
+      {
+        result.refused.emplace_back("uplinks");
+      } else if (found->fixed_weight != leg.fixed_weight) {
+        found->fixed_weight = leg.fixed_weight;
+        result.changed = true;
+      }
+    }
+  }
 
   if (result.changed && persist_) {
     result.persisted = persist_(lib_);

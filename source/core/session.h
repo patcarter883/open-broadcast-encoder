@@ -15,6 +15,13 @@
 namespace core
 {
 
+// One configured leg's share of the bond, as a patch names it.
+struct leg_weight
+{
+  std::string name;  // the adapter name uplink::config::name carries
+  int fixed_weight = 100;
+};
+
 struct config_patch
 {
   std::optional<input_mode> selected_input_mode;
@@ -35,6 +42,8 @@ struct config_patch
   std::optional<std::string> bridge_listen_url;
   std::optional<std::string> bridge_forward_to;
   std::optional<std::string> bridge_interface;
+  // A patch carries only the legs it changes; apply matches them by name.
+  std::optional<std::vector<leg_weight>> uplinks;
 };
 
 struct apply_result

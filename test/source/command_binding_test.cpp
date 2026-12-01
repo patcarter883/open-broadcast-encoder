@@ -312,3 +312,64 @@ TEST_CASE("five fields survive a round trip and apply identically")
   CHECK(mine.bridge_ctl.interface_name == theirs.bridge_ctl.interface_name);
   CHECK(mine_saved.calls == theirs_saved.calls);
 }
+
+TEST_CASE("a bond weight round trips and lands on the named leg")
+{
+  core::config_patch patch;
+  patch.uplinks.emplace();
+  patch.uplinks->push_back({"wan-1", 140});
+
+  const std::string text = core::config_patch_to_json(patch);
+  const auto back = core::config_patch_from_json(text);
+  REQUIRE(back.has_value());
+  CHECK(core::config_patch_field_count(*back) == 1);
+  REQUIRE(back->uplinks.has_value());
+  REQUIRE(back->uplinks->size() == 1);
+  CHECK((*back->uplinks)[0].name == "wan-1");
+  CHECK((*back->uplinks)[0].fixed_weight == 140);
+
+  library mine;
+  library theirs;
+  mine.output_cfg.uplinks = {{"wan-1", 100}, {"wan-2", 100}};
+  theirs.output_cfg.uplinks = mine.output_cfg.uplinks;
+  counter mine_saved;
+  counter theirs_saved;
+  core::session one {mine, std::ref(mine_saved)};
+  core::session two {theirs, std::ref(theirs_saved)};
+
+  const core::apply_result a = one.apply(patch);
+  const core::apply_result b = two.apply(*back);
+
+  CHECK(a.changed == b.changed);
+  CHECK(a.persisted == b.persisted);
+  CHECK(a.refused == b.refused);
+  CHECK(mine_saved.calls == 1);
+  CHECK(mine.output_cfg.uplinks[0].fixed_weight == 140);
+  CHECK(mine.output_cfg.uplinks[0].fixed_weight
+        == theirs.output_cfg.uplinks[0].fixed_weight);
+  CHECK(mine.output_cfg.uplinks[1].fixed_weight == 100);
+}
+
+TEST_CASE("a bond weight for a leg no adapter carries is refused")
+{
+  library mine;
+  mine.output_cfg.uplinks = {{"wan-1", 100}};
+  counter saved;
+  core::session one {mine, std::ref(saved)};
+
+  core::config_patch unknown;
+  unknown.uplinks.emplace();
+  unknown.uplinks->push_back({"wan-9", 120});
+  const core::apply_result refused = one.apply(unknown);
+  CHECK_FALSE(refused.changed);
+  CHECK_FALSE(refused.refused.empty());
+  CHECK(mine.output_cfg.uplinks[0].fixed_weight == 100);
+
+  core::config_patch zero;
+  zero.uplinks.emplace();
+  zero.uplinks->push_back({"wan-1", 0});
+  const core::apply_result floored = one.apply(zero);
+  CHECK_FALSE(floored.changed);
+  CHECK_FALSE(floored.refused.empty());
+  CHECK(mine.output_cfg.uplinks[0].fixed_weight == 100);
+}

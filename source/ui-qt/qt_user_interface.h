@@ -14,6 +14,7 @@
 
 class QApplication;
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QMainWindow;
@@ -113,8 +114,12 @@ private:
   void build_shell();
   void build_input_pane(QWidget* page);
   void build_encode_pane(QWidget* page);
+  void build_destination_pane(QWidget* page);
   void apply_theme();
   void populate_panes(const core::config_patch& current);
+  // The chips and read-only fields the status document decides.
+  void apply_destination_state();
+  void rebuild_bond_rows();
   // One field per patch, through the table; a refusal puts the widget back.
   void dispatch_field(const core::config_patch& patch);
   void apply_lock_state();
@@ -142,6 +147,24 @@ private:
   QComboBox* encode_encoder_ = nullptr;
   QLineEdit* encode_bitrate_ = nullptr;
   QComboBox* encode_scaling_ = nullptr;
+  QLineEdit* destination_address_ = nullptr;
+  QLabel* destination_chip_ = nullptr;
+  QLabel* rate_chip_ = nullptr;
+  QLabel* psk_chip_ = nullptr;
+  QLabel* session_line_ = nullptr;
+  QLabel* bridge_chip_ = nullptr;
+  QLineEdit* advanced_alignment_ = nullptr;
+  QFormLayout* bond_form_ = nullptr;
+  QWidget* bond_rows_ = nullptr;
+  QLabel* bond_note_ = nullptr;
+  std::vector<QLineEdit*> bond_edits_;
+  // The status document's say over the pane; no config field holds these.
+  bool destination_from_backplane_ = false;
+  bool bridge_present_ = false;
+  std::string session_id_;
+  std::string session_state_;
+  std::string psk_state_;
+  std::string encoder_name_;
   // The configuration the widgets show; a patch compares against it.
   core::config_patch model_;
   // Set while the widgets are written from the model, so no edit is inferred.

@@ -289,7 +289,9 @@ void qt_user_interface::build_shell()
   build_encode_pane(encode_page);
   pages_->addWidget(encode_page);
 
-  pages_->addWidget(new QWidget(pages_));
+  auto* destination_page = new QWidget(pages_);
+  build_destination_pane(destination_page);
+  pages_->addWidget(destination_page);
 
   root->addWidget(rail);
   root->addWidget(content, 1);
@@ -613,6 +615,121 @@ void qt_user_interface::build_encode_pane(QWidget* page)
   apply_lock_state();
 }
 
+void qt_user_interface::build_destination_pane(QWidget* page)
+{
+  auto* body = new QVBoxLayout(page);
+  body->setContentsMargins(0, 0, 0, 0);
+  body->setSpacing(12);
+
+  auto* form = new QFormLayout();
+  form->setSpacing(10);
+
+  auto* target_row = new QWidget(page);
+  auto* target = new QHBoxLayout(target_row);
+  target->setContentsMargins(0, 0, 0, 0);
+  target->setSpacing(8);
+  destination_address_ = new QLineEdit(target_row);
+  destination_address_->setObjectName(QStringLiteral("destinationAddress"));
+  destination_chip_ = new QLabel(target_row);
+  destination_chip_->setObjectName(QStringLiteral("destinationChip"));
+  destination_chip_->setVisible(false);
+  target->addWidget(destination_address_, 1);
+  target->addWidget(destination_chip_);
+  form->addRow(QStringLiteral("RIST target"), target_row);
+
+  auto* chips = new QWidget(page);
+  auto* chip_row = new QHBoxLayout(chips);
+  chip_row->setContentsMargins(0, 0, 0, 0);
+  chip_row->setSpacing(8);
+  rate_chip_ = new QLabel(chips);
+  rate_chip_->setObjectName(QStringLiteral("rateChip"));
+  psk_chip_ = new QLabel(chips);
+  psk_chip_->setObjectName(QStringLiteral("pskChip"));
+  bridge_chip_ = new QLabel(chips);
+  bridge_chip_->setObjectName(QStringLiteral("bridgeChip"));
+  bridge_chip_->setVisible(false);
+  chip_row->addWidget(rate_chip_);
+  chip_row->addWidget(psk_chip_);
+  chip_row->addWidget(bridge_chip_);
+  chip_row->addStretch(1);
+  form->addRow(chips);
+
+  session_line_ = new QLabel(QStringLiteral("no session"), page);
+  session_line_->setObjectName(QStringLiteral("sessionLine"));
+  session_line_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  form->addRow(QStringLiteral("Session"), session_line_);
+
+  body->addLayout(form);
+
+  auto* heading = new QLabel(QStringLiteral("Advanced"), page);
+  heading->setObjectName(QStringLiteral("sectionTitle"));
+  body->addWidget(heading);
+
+  auto* advanced = new QFormLayout();
+  advanced->setSpacing(10);
+  advanced_alignment_ = new QLineEdit(page);
+  advanced_alignment_->setObjectName(QStringLiteral("advancedAlignment"));
+  advanced->addRow(QStringLiteral("MPEG-TS alignment"), advanced_alignment_);
+  body->addLayout(advanced);
+
+  bond_note_ = new QLabel(QStringLiteral("The router owns the bond."), page);
+  bond_note_->setObjectName(QStringLiteral("bondNote"));
+  bond_note_->setVisible(false);
+  body->addWidget(bond_note_);
+
+  bond_rows_ = new QWidget(page);
+  bond_rows_->setObjectName(QStringLiteral("bondRows"));
+  bond_form_ = new QFormLayout(bond_rows_);
+  bond_form_->setContentsMargins(0, 0, 0, 0);
+  bond_form_->setSpacing(10);
+  body->addWidget(bond_rows_);
+  body->addStretch(1);
+
+  QObject::connect(
+      destination_address_,
+      &QLineEdit::editingFinished,
+      page,
+      [this]
+      {
+        if (loading_) {
+          return;
+        }
+        const std::string text =
+            destination_address_->text().trimmed().toStdString();
+        if (model_.rist_address.has_value() && *model_.rist_address == text) {
+          return;
+        }
+        core::config_patch patch;
+        patch.rist_address = text;
+        dispatch_field(patch);
+      });
+
+  QObject::connect(advanced_alignment_,
+                   &QLineEdit::editingFinished,
+                   page,
+                   [this]
+                   {
+                     if (loading_) {
+                       return;
+                     }
+                     bool ok = false;
+                     const int value =
+                         advanced_alignment_->text().trimmed().toInt(&ok);
+                     if (!ok
+                         || (model_.mpegts_alignment.has_value()
+                             && *model_.mpegts_alignment == value))
+                     {
+                       populate_panes(model_);
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.mpegts_alignment = value;
+                     dispatch_field(patch);
+                   });
+
+  apply_destination_state();
+}
+
 void qt_user_interface::set_config(const core::config_patch& current)
 {
   model_ = current;
@@ -665,7 +782,118 @@ void qt_user_interface::populate_panes(const core::config_patch& current)
     select_combo_data(encode_scaling_,
                       static_cast<int>(*current.scaling_source));
   }
+  if (destination_address_ != nullptr && current.rist_address.has_value()) {
+    destination_address_->setText(
+        QString::fromStdString(*current.rist_address));
+  }
+  if (advanced_alignment_ != nullptr && current.mpegts_alignment.has_value()) {
+    advanced_alignment_->setText(QString::number(*current.mpegts_alignment));
+  }
   loading_ = false;
+  rebuild_bond_rows();
+}
+
+// Every chip here is derived from the status document; none is a setting.
+void qt_user_interface::apply_destination_state()
+{
+  if (destination_chip_ == nullptr) {
+    return;
+  }
+  if (destination_from_backplane_) {
+    destination_address_->setReadOnly(true);
+    destination_address_->setEnabled(true);
+    destination_address_->setToolTip(
+        QStringLiteral("The allocation chose this destination."));
+    destination_chip_->setText(QStringLiteral("set by the backplane"));
+    destination_chip_->setVisible(true);
+  } else {
+    destination_address_->setReadOnly(false);
+    destination_address_->setEnabled(session_idle_);
+    destination_address_->setToolTip(
+        session_idle_
+            ? QString()
+            : QStringLiteral("Stop the session to change this setting."));
+    destination_chip_->clear();
+    destination_chip_->setVisible(false);
+  }
+
+  rate_chip_->setText(rate_owner_ == "remote_oob"
+                          ? QStringLiteral("rate: receiver")
+                          : QStringLiteral("rate: local"));
+  psk_chip_->setText(psk_state_ == "set" ? QStringLiteral("key set")
+                                         : QStringLiteral("no key"));
+  if (session_id_.empty()) {
+    session_line_->setText(QStringLiteral("no session"));
+  } else {
+    QString line = QString::fromStdString(session_state_);
+    if (!encoder_name_.empty()) {
+      line += QStringLiteral(" · ") + QString::fromStdString(encoder_name_);
+    }
+    session_line_->setText(line);
+  }
+  bridge_chip_->setText(bridge_present_ ? QStringLiteral("bridge present")
+                                        : QString());
+  bridge_chip_->setVisible(bridge_present_);
+}
+
+// A bridged session has no bond rows: the router owns the bond.
+void qt_user_interface::rebuild_bond_rows()
+{
+  if (bond_form_ == nullptr) {
+    return;
+  }
+  const bool was_loading = loading_;
+  loading_ = true;
+  bond_edits_.clear();
+  while (bond_form_->rowCount() > 0) {
+    bond_form_->removeRow(0);
+  }
+  bond_rows_->setVisible(!bridge_present_);
+  bond_note_->setVisible(bridge_present_);
+  if (!bridge_present_ && model_.uplinks.has_value()) {
+    for (const core::leg_weight& leg : *model_.uplinks) {
+      auto* edit = new QLineEdit(bond_rows_);
+      edit->setObjectName(QStringLiteral("bondWeight"));
+      edit->setProperty("leg", QString::fromStdString(leg.name));
+      edit->setText(QString::number(leg.fixed_weight));
+      edit->setEnabled(session_idle_);
+      edit->setToolTip(
+          session_idle_
+              ? QString()
+              : QStringLiteral("Stop the session to change this setting."));
+      const std::string name = leg.name;
+      QObject::connect(
+          edit,
+          &QLineEdit::editingFinished,
+          edit,
+          [this, edit, name]
+          {
+            if (loading_) {
+              return;
+            }
+            bool ok = false;
+            const int weight = edit->text().trimmed().toInt(&ok);
+            if (!ok || weight < 1) {
+              populate_panes(model_);
+              return;
+            }
+            if (model_.uplinks.has_value()) {
+              for (const core::leg_weight& current : *model_.uplinks) {
+                if (current.name == name && current.fixed_weight == weight) {
+                  return;
+                }
+              }
+            }
+            core::config_patch patch;
+            patch.uplinks.emplace();
+            patch.uplinks->push_back({name, weight});
+            dispatch_field(patch);
+          });
+      bond_form_->addRow(QString::fromStdString(leg.name), edit);
+      bond_edits_.push_back(edit);
+    }
+  }
+  loading_ = was_loading;
 }
 
 // One field per patch, through the table; a refusal puts the widget back.
@@ -692,12 +920,17 @@ void qt_user_interface::apply_lock_state()
                                    input_capture_,
                                    encode_codec_,
                                    encode_encoder_,
-                                   encode_scaling_};
+                                   encode_scaling_,
+                                   advanced_alignment_};
   for (QWidget* field : fixed_fields) {
     if (field != nullptr) {
       field->setEnabled(idle);
       field->setToolTip(idle ? QString() : fixed);
     }
+  }
+  for (QLineEdit* edit : bond_edits_) {
+    edit->setEnabled(idle);
+    edit->setToolTip(idle ? QString() : fixed);
   }
   if (encode_bitrate_ != nullptr) {
     const bool locked = !idle && rate_owner_ != "local";
@@ -760,7 +993,18 @@ void qt_user_interface::set_status(const core::status_snapshot& status)
         // The status document is the only place the session state is read.
         session_idle_ = sample.state == core::link_state::idle;
         rate_owner_ = sample.rate_owner;
+        destination_from_backplane_ = sample.destination_from_backplane;
+        session_id_ = sample.session_id;
+        session_state_ = sample.session_state;
+        psk_state_ = sample.psk_state;
+        encoder_name_ = sample.encoder_name;
+        const bool was_bridged = bridge_present_;
+        bridge_present_ = sample.bridge_present;
         apply_lock_state();
+        apply_destination_state();
+        if (was_bridged != bridge_present_) {
+          rebuild_bond_rows();
+        }
       },
       Qt::QueuedConnection);
 }

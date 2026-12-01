@@ -86,6 +86,24 @@ bool shows(const char* text)
       != texts.cend();
 }
 
+QList<QLineEdit*> bond_weights()
+{
+  QWidget* top = window();
+  return top == nullptr
+      ? QList<QLineEdit*> {}
+      : top->findChildren<QLineEdit*>(QStringLiteral("bondWeight"));
+}
+
+QLineEdit* bond_weight(const char* leg)
+{
+  for (QLineEdit* edit : bond_weights()) {
+    if (edit->property("leg").toString() == QString::fromUtf8(leg)) {
+      return edit;
+    }
+  }
+  return nullptr;
+}
+
 // Main's handler in miniature: parse, accept or refuse, and re-read the model.
 struct patch_sink
 {
@@ -126,6 +144,26 @@ struct patch_sink
     }
     if (patch.rist_address) {
       model.rist_address = patch.rist_address;
+    }
+    if (patch.mpegts_alignment) {
+      model.mpegts_alignment = patch.mpegts_alignment;
+    }
+    if (patch.uplinks) {
+      if (!model.uplinks) {
+        model.uplinks.emplace();
+      }
+      for (const core::leg_weight& leg : *patch.uplinks) {
+        bool found = false;
+        for (core::leg_weight& current : *model.uplinks) {
+          if (current.name == leg.name) {
+            current.fixed_weight = leg.fixed_weight;
+            found = true;
+          }
+        }
+        if (!found) {
+          model.uplinks->push_back(leg);
+        }
+      }
     }
   }
 
@@ -176,7 +214,14 @@ int main()
   config.selected_encoder = encoder::nvenc;
   config.bitrate_kbps = 8000;
   config.scaling_source = bitrate_source::remote_oob;
+  config.rist_address = std::string("rist://10.9.0.14:5000");
+  config.mpegts_alignment = 3;
+  config.uplinks.emplace();
+  config.uplinks->push_back({"wan-1", 120});
+  config.uplinks->push_back({"wan-2", 80});
   ui->set_config(config);
+  // The sink is main: its model is what a later patch is merged into.
+  sink.model = config;
   QCoreApplication::processEvents();
 
   auto* source = control<QComboBox>("inputSource");
@@ -280,6 +325,137 @@ int main()
         "the fixed fields did not come back when idle");
   check(codec->toolTip().isEmpty(),
         "an enabled control still carried a reason");
+
+  // -- the destination pane derives its chips from the status document --
+  auto* destination = control<QLineEdit>("destinationAddress");
+  auto* destination_chip = control<QLabel>("destinationChip");
+  auto* rate_chip = control<QLabel>("rateChip");
+  auto* psk_chip = control<QLabel>("pskChip");
+  auto* session_line = control<QLabel>("sessionLine");
+  auto* bridge_chip = control<QLabel>("bridgeChip");
+  auto* alignment = control<QLineEdit>("advancedAlignment");
+  auto* bond_note = control<QLabel>("bondNote");
+
+  check(destination != nullptr && destination_chip != nullptr
+            && rate_chip != nullptr && psk_chip != nullptr
+            && session_line != nullptr && bridge_chip != nullptr
+            && alignment != nullptr && bond_note != nullptr,
+        "the destination pane is missing a control");
+  check(destination != nullptr
+            && destination->text() == QStringLiteral("rist://10.9.0.14:5000"),
+        "the destination did not take set_config");
+  check(alignment != nullptr && alignment->text() == QStringLiteral("3"),
+        "the alignment did not take set_config");
+  check(destination_chip != nullptr && destination_chip->isHidden()
+            && destination_chip->text().isEmpty(),
+        "a local destination carried the backplane chip");
+  check(bond_weights().size() == 2,
+        "the bond rows did not follow the configured legs");
+
+  core::status_snapshot backplane = idle;
+  backplane.destination_from_backplane = true;
+  backplane.destination = "rist://203.0.113.9:6000";
+  backplane.session_id = "sess-42";
+  backplane.session_state = "allocated";
+  backplane.encoder_name = "enc-01";
+  backplane.psk_state = "set";
+  backplane.rate_owner = "remote_oob";
+  ui->set_status(backplane);
+  QCoreApplication::processEvents();
+  check(destination != nullptr && destination->isReadOnly(),
+        "a backplane destination stayed editable");
+  check(
+      destination_chip != nullptr && !destination_chip->isHidden()
+          && destination_chip->text() == QStringLiteral("set by the backplane"),
+      "the backplane chip did not say who chose the destination");
+  check(rate_chip != nullptr
+            && rate_chip->text() == QStringLiteral("rate: receiver"),
+        "the rate chip did not follow rate_owner");
+  check(psk_chip != nullptr && psk_chip->text() == QStringLiteral("key set"),
+        "the psk chip did not follow psk_state");
+  check(
+      session_line != nullptr
+          && session_line->text() == QStringLiteral("allocated \u00b7 enc-01"),
+      "the session line did not carry the state and the encoder name");
+  // The key itself never reaches the pane: this call has nowhere to put it.
+  ui->set_session_psk("s3cret-psk-value", 128);
+  QCoreApplication::processEvents();
+  check(psk_chip->text() == QStringLiteral("key set")
+            || psk_chip->text() == QStringLiteral("no key"),
+        "the psk chip rendered something other than its two strings");
+
+  backplane.destination_from_backplane = false;
+  backplane.psk_state = "not set";
+  ui->set_status(backplane);
+  QCoreApplication::processEvents();
+  check(destination != nullptr && !destination->isReadOnly(),
+        "a local destination stayed read-only");
+  check(destination_chip != nullptr && destination_chip->isHidden(),
+        "the backplane chip outlived the backplane destination");
+  check(psk_chip != nullptr && psk_chip->text() == QStringLiteral("no key"),
+        "the psk chip did not follow a cleared key");
+
+  // -- one address edit, one patch; a refusal reverts ------------------
+  sink.calls = 0;
+  sink.last.clear();
+  destination->setText(QStringLiteral("rist://198.51.100.7:5001"));
+  destination->editingFinished();
+  const std::optional<core::config_patch> address =
+      core::config_patch_from_json(sink.last);
+  check(sink.calls == 1, "the address edit did not dispatch exactly one patch");
+  check(address.has_value() && core::config_patch_field_count(*address) == 1
+            && address->rist_address.has_value()
+            && *address->rist_address == "rist://198.51.100.7:5001",
+        "the address patch carried more than its one field");
+
+  sink.refuse = true;
+  sink.calls = 0;
+  destination->setText(QStringLiteral("rist://192.0.2.44:5002"));
+  destination->editingFinished();
+  check(sink.calls == 1, "the refused address edit did not dispatch");
+  check(destination->text() == QStringLiteral("rist://198.51.100.7:5001"),
+        "a refused address did not revert to the model");
+  sink.refuse = false;
+
+  // -- a bridged session has no bond rows -----------------------------
+  core::status_snapshot bridged = idle;
+  bridged.bridge_present = true;
+  ui->set_status(bridged);
+  QCoreApplication::processEvents();
+  check(!bond_note->isHidden(),
+        "a bridged session did not say the router owns the bond");
+  check(bond_weights().isEmpty(), "a bridged session kept the bond rows");
+  check(bridge_chip != nullptr && !bridge_chip->isHidden()
+            && bridge_chip->text() == QStringLiteral("bridge present"),
+        "the bridge chip did not follow bridge_present");
+
+  bridged.bridge_present = false;
+  ui->set_status(bridged);
+  QCoreApplication::processEvents();
+  check(bond_weights().size() == 2,
+        "the bond rows did not come back when the bridge went away");
+  check(bond_note->isHidden(), "the bond note outlived the bridge");
+  check(bridge_chip->isHidden(), "the bridge chip outlived the bridge");
+
+  // -- one bond weight edit, one patch, one leg -----------------------
+  QLineEdit* wan1 = bond_weight("wan-1");
+  check(wan1 != nullptr && wan1->text() == QStringLiteral("120"),
+        "the bond row did not show the leg's weight");
+  sink.calls = 0;
+  sink.last.clear();
+  if (wan1 != nullptr) {
+    wan1->setText(QStringLiteral("90"));
+    wan1->editingFinished();
+  }
+  const std::optional<core::config_patch> weight =
+      core::config_patch_from_json(sink.last);
+  check(sink.calls == 1,
+        "the bond weight edit did not dispatch exactly one patch");
+  check(weight.has_value() && core::config_patch_field_count(*weight) == 1
+            && weight->uplinks.has_value() && weight->uplinks->size() == 1
+            && (*weight->uplinks)[0].name == "wan-1"
+            && (*weight->uplinks)[0].fixed_weight == 90,
+        "the bond weight patch carried more than its one leg");
 
   // -- the rest of the window, as before ------------------------------
   ui->set_encode_state("Streaming", false);

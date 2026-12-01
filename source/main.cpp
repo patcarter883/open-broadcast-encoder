@@ -2947,6 +2947,10 @@ static auto config_snapshot() -> core::config_patch
   patch.bridge_listen_url = ctx.lib.bridge_ctl.listen_url;
   patch.bridge_forward_to = ctx.lib.bridge_ctl.forward_to;
   patch.bridge_interface = ctx.lib.bridge_ctl.interface_name;
+  patch.uplinks.emplace();
+  for (const uplink::config& u : ctx.lib.output_cfg.uplinks) {
+    patch.uplinks->push_back({u.name, u.fixed_weight});
+  }
   return patch;
 }
 

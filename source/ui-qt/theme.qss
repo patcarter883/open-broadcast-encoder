@@ -72,6 +72,25 @@ QLabel#stateChip[failed="true"] {
     color: #ff5d5d;
 }
 
+QLabel#destinationChip, QLabel#rateChip, QLabel#pskChip, QLabel#bridgeChip {
+    background: #16191d;
+    border: 1px solid #242a31;
+    border-radius: 7px;
+    color: #8b959e;
+    padding: 2px 8px;
+}
+
+QLabel#sectionTitle {
+    color: #78838d;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+
+QLabel#bondNote {
+    color: #78838d;
+}
+
 QTabBar#tabRow::tab {
     background: transparent;
     border: 0;
