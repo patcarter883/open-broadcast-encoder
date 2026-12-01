@@ -257,7 +257,7 @@ jobs:
           # see a missing one. Assert instead that anything the payload links
           # and linuxdeploy chose not to bundle is actually in the AppDir.
           missing="$(ldd AppDir/usr/bin/open-broadcast-encoder \
-            | awk '/=> \/usr\/lib/{print $1}' | sort -u)"
+            | awk '/=> \/usr\/lib/{print $1}' | grep -v '^/' | sort -u)"
           for lib in ${missing}; do
             if [ -f "AppDir/usr/lib/${lib}" ]; then continue; fi
             case "${lib}" in
