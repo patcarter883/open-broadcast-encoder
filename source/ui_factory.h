@@ -6,7 +6,10 @@
 #include <functional>
 #include <memory>
 
+#include "core/commands.h"
 #include "ui/ui_interface.h"
 
 // The only UI name the orchestrator knows: the toolkit is a build choice.
-std::unique_ptr<ui_interface> make_ui(std::function<void()> measure_all = {});
+// The table is the UI's way in; a factory that does not use it yet ignores it.
+std::unique_ptr<ui_interface> make_ui(core::command_table& commands,
+                                      std::function<void()> measure_all = {});

@@ -67,7 +67,10 @@ TEST_CASE("each verb dispatches to its own handler with its own argument")
   for (std::size_t i = 0; i < std::size(all_verbs); ++i) {
     table.bind(all_verbs[i],
                [&seen, i](const std::string& arg)
-               { seen.emplace_back(i, arg); });
+               {
+                 seen.emplace_back(i, arg);
+                 return true;
+               });
   }
 
   for (std::size_t i = 0; i < std::size(all_verbs); ++i) {
@@ -88,7 +91,11 @@ TEST_CASE("an unbound verb reports false and calls nothing")
   core::command_table table;
   bool bound_called = false;
   table.bind(core::verb::start,
-             [&bound_called](const std::string&) { bound_called = true; });
+             [&bound_called](const std::string&)
+             {
+               bound_called = true;
+               return true;
+             });
 
   CHECK(table.bound(core::verb::start));
   CHECK_FALSE(table.bound(core::verb::stop));
@@ -105,8 +112,18 @@ TEST_CASE("re-binding a verb replaces the first handler")
   core::command_table table;
   int first = 0;
   int second = 0;
-  table.bind(core::verb::stop, [&first](const std::string&) { ++first; });
-  table.bind(core::verb::stop, [&second](const std::string&) { ++second; });
+  table.bind(core::verb::stop,
+             [&first](const std::string&)
+             {
+               ++first;
+               return true;
+             });
+  table.bind(core::verb::stop,
+             [&second](const std::string&)
+             {
+               ++second;
+               return true;
+             });
 
   REQUIRE(table.dispatch({core::verb::stop, ""}));
 
@@ -133,7 +150,7 @@ TEST_CASE("a value outside the enum is refused, not indexed")
   const auto stray = static_cast<core::verb>(99);
 
   core::command_table table;
-  table.bind(core::verb::stop, [](const std::string&) {});
+  table.bind(core::verb::stop, [](const std::string&) { return true; });
 
   CHECK_FALSE(table.bound(stray));
   CHECK_FALSE(table.dispatch({stray, ""}));
@@ -156,7 +173,7 @@ TEST_CASE("a handler that throws propagates out of dispatch")
   core::command_table table;
   int ran = 0;
   table.bind(core::verb::start,
-             [&ran](const std::string&)
+             [&ran](const std::string&) -> bool
              {
                ++ran;
                throw std::runtime_error("handler failed");
@@ -170,7 +187,7 @@ TEST_CASE("a handler that throws propagates out of dispatch")
   {
   };
   table.bind(core::verb::stop,
-             [](const std::string&) { throw handler_error {}; });
+             [](const std::string&) -> bool { throw handler_error {}; });
   CHECK_THROWS_AS(table.dispatch({core::verb::stop, ""}), handler_error);
 }
 

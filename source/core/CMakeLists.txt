@@ -67,11 +67,17 @@ target_sources(session_lib ${warning_guard}
     session_host.h
     session_probe.h
     session.cpp
+    config_patch_json.h
+    config_patch_json.cpp
 )
 target_include_directories(session_lib PUBLIC
     ${CMAKE_SOURCE_DIR}/source
 )
 target_compile_features(session_lib PUBLIC cxx_std_20)
+# PUBLIC for the reason in source/control/CMakeLists.txt: config_patch_json.cpp
+# is listed PUBLIC, so every consumer recompiles it and needs nlohmann itself.
 target_link_libraries(session_lib PUBLIC
     open-broadcast-encoder_lib
+    commands_lib
+    nlohmann_json::nlohmann_json
 )

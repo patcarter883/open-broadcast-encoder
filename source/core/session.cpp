@@ -1,12 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Pat Carter
 
+#include <charconv>
 #include <utility>
 
 #include "core/session.h"
 
 namespace
 {
+
+// The same window apply() enforces, so the verb and a patch agree on a rate.
+constexpr int k_min_bitrate_kbps = 1000;
+constexpr int k_max_bitrate_kbps = 100000;
+
+// The whole string must be a number: " 6000" and "6000k" are not bitrates.
+auto parse_bitrate(const std::string& text, int& out) -> bool
+{
+  if (text.empty()) {
+    return false;
+  }
+  const char* const last = text.data() + text.size();
+  int value = 0;
+  const auto [end, ec] = std::from_chars(text.data(), last, value);
+  if (ec != std::errc {} || end != last) {
+    return false;
+  }
+  if (value < k_min_bitrate_kbps || value > k_max_bitrate_kbps) {
+    return false;
+  }
+  out = value;
+  return true;
+}
 
 template<typename T>
 void assign(const char* name,
@@ -62,6 +86,22 @@ session::session(library& lib,
 {
 }
 
+void session::bind(command_table& table)
+{
+  table.bind(verb::start, [this](const std::string&) { return start(); });
+  table.bind(verb::stop, [this](const std::string&) { return stop(); });
+  table.bind(verb::set_bitrate,
+             [this](const std::string& arg)
+             {
+               int kbps = 0;
+               if (host_ == nullptr || !parse_bitrate(arg, kbps)) {
+                 return false;
+               }
+               host_->set_bitrate(kbps);
+               return true;
+             });
+}
+
 auto session::apply(const config_patch& patch) -> apply_result
 {
   apply_result result;
@@ -115,7 +155,7 @@ auto session::apply(const config_patch& patch) -> apply_result
 
   if (patch.bitrate_kbps.has_value()) {
     const int kbps = *patch.bitrate_kbps;
-    if (kbps < 1000 || kbps > 100000) {
+    if (kbps < k_min_bitrate_kbps || kbps > k_max_bitrate_kbps) {
       result.refused.emplace_back("bitrate_kbps");
     } else if (rate_owned_by_receiver) {
       result.refused.emplace_back("bitrate_kbps");

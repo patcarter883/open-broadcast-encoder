@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "core/commands.h"
 #include "core/session_host.h"
 #include "lib/lib.h"
 
@@ -52,6 +53,9 @@ public:
   session(library& lib,
           std::function<bool(const library&)> persist,
           session_host* host = nullptr);
+
+  // Owns start, stop and set_bitrate; main binds the other thirteen verbs.
+  void bind(command_table& table);
 
   // Fixed fields need an idle session; a failed one refuses them too.
   auto apply(const config_patch& patch) -> apply_result;

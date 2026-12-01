@@ -47,7 +47,10 @@ struct rig
     snap.state_text = "on air";
     table.bind(core::verb::set_bitrate,
                [this](const std::string& arg)
-               { seen.emplace_back(core::verb::set_bitrate, arg); });
+               {
+                 seen.emplace_back(core::verb::set_bitrate, arg);
+                 return true;
+               });
 
     static int counter = 0;
     std::random_device rd;
@@ -422,7 +425,11 @@ TEST_CASE("a command and a status read in flight together both answer")
 
   std::atomic<int> dispatched {0};
   r.table.bind(core::verb::set_bitrate,
-               [&dispatched](const std::string&) { ++dispatched; });
+               [&dispatched](const std::string&)
+               {
+                 ++dispatched;
+                 return true;
+               });
 
   const std::string token = r.server->token();
   const std::uint16_t port = r.server->bound_port();

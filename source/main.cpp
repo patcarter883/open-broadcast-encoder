@@ -48,6 +48,8 @@
 #include "calibrate/probe_policy.h"
 #include "calibrate/rist_probe.h"
 #include "control/control.h"
+#include "core/commands.h"
+#include "core/config_patch_json.h"
 #include "core/session.h"
 #include "core/session_probe.h"
 #include "core/status_collect.h"
@@ -2035,6 +2037,9 @@ static app_session_host g_host;
 // here.
 static std::unique_ptr<core::session> g_session;
 
+// The one table: the session binds three verbs, bind_app_verbs() thirteen.
+static core::command_table g_commands;
+
 namespace
 {
 // The app's own start, so uptime_s measures the encoder and not the session.
@@ -2909,6 +2914,56 @@ static void preview_input()
   }
 }
 
+static void preview_stop()
+{
+  ctx.lib.preview_running = false;
+  if (ctx.ndi != nullptr) {
+    ctx.ndi->stop_preview();
+  }
+}
+
+static auto apply_config_patch(const std::string& text) -> bool
+{
+  const std::optional<core::config_patch> patch =
+      core::config_patch_from_json(text);
+  if (!patch.has_value() || g_session == nullptr) {
+    return false;
+  }
+  const core::apply_result result = g_session->apply(*patch);
+  // Accepted when a field landed: a patch of nothing but refusals did not.
+  return result.changed
+      || result.refused.size() < core::config_patch_field_count(*patch);
+}
+
+// A verb whose action cannot fail takes whatever argument the pane sent.
+template<typename F>
+static auto accepts(F action) -> core::command_table::handler
+{
+  return [action](const std::string&)
+  {
+    action();
+    return true;
+  };
+}
+
+// The thirteen verbs the session does not own, each bound to today's action.
+static void bind_app_verbs(core::command_table& table)
+{
+  table.bind(core::verb::save_settings, accepts(save_settings));
+  table.bind(core::verb::hosted_allocate, accepts(hosted_allocate));
+  table.bind(core::verb::hosted_sign_in, accepts(hosted_sign_in));
+  table.bind(core::verb::hosted_sign_out, accepts(hosted_sign_out));
+  table.bind(core::verb::hosted_end_session, accepts(hosted_end_session));
+  table.bind(core::verb::bridge_find, accepts(bridge_find));
+  table.bind(core::verb::bridge_claim, accepts(bridge_claim));
+  table.bind(core::verb::bridge_apply, accepts(bridge_apply));
+  table.bind(core::verb::bridge_calibrate, accepts(bridge_calibrate));
+  table.bind(core::verb::calibrate_upload, accepts(calibrate_upload));
+  table.bind(core::verb::preview_start, accepts(preview_input));
+  table.bind(core::verb::preview_stop, accepts(preview_stop));
+  table.bind(core::verb::apply_config_patch, apply_config_patch);
+}
+
 auto main(int argc, char** argv) -> int
 {
   // Before anything touches GStreamer or a display: a support question starts
@@ -2951,8 +3006,13 @@ auto main(int argc, char** argv) -> int
   // Before the UI exists: its Start and Stop buttons call through this.
   g_session = std::make_unique<core::session>(ctx.lib, settings::save, &g_host);
 
+  // One table: session verbs, app verbs, and the front end all dispatch here.
+  core::command_table& table = g_commands;
+  g_session->bind(table);
+  bind_app_verbs(table);
+
   // The front end is a build choice: main only knows the interface it returns.
-  auto ui = make_ui([] { start_bond_calibration(); });
+  auto ui = make_ui(table, [] { start_bond_calibration(); });
   ctx.ui = ui.get();
   ctx.ui->init_ui();
   ctx.ui->set_ndi_available(ndi_available);

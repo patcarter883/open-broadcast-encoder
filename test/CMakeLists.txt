@@ -653,6 +653,16 @@ target_link_libraries(session_probe_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(session_probe_test)
 
+# The command table's binding: the session's three verbs, the app's thirteen,
+# and the patch a pane sends. No window, no pipeline, no socket.
+add_executable(command_binding_test source/command_binding_test.cpp)
+target_include_directories(command_binding_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(command_binding_test PRIVATE cxx_std_20)
+target_link_libraries(command_binding_test PRIVATE Catch2::Catch2WithMain
+    session_lib commands_lib open-broadcast-encoder_lib)
+
+catch_discover_tests(command_binding_test)
+
 # The Qt front end opens headlessly. Registered only for OB_UI=qt, where the
 # qt_ui_smoke target exists; the offscreen platform is the test's, not the code's.
 if(OB_UI STREQUAL "qt")

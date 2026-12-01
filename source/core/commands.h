@@ -42,7 +42,8 @@ struct command
 class command_table
 {
 public:
-  using handler = std::function<void(const std::string&)>;
+  // A handler returns false when it refused the argument it was given.
+  using handler = std::function<bool(const std::string&)>;
 
   static constexpr std::size_t verb_count =
       static_cast<std::size_t>(verb::apply_config_patch) + 1;
@@ -50,7 +51,7 @@ public:
   // A second bind for one verb replaces the first.
   void bind(verb id, handler h);
   [[nodiscard]] auto bound(verb id) const -> bool;
-  // False when the verb carries no handler.
+  // True only when a handler ran and accepted; false unbound or refused.
   [[nodiscard]] auto dispatch(const command& c) const -> bool;
 
 private:

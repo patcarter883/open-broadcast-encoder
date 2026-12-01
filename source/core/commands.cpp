@@ -65,8 +65,7 @@ auto command_table::dispatch(const command& c) const -> bool
   if (!index_of(c.id, i) || !handlers_[i]) {
     return false;
   }
-  handlers_[i](c.arg);
-  return true;
+  return handlers_[i](c.arg);
 }
 
 auto verb_name(verb id) -> const char*

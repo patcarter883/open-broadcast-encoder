@@ -185,6 +185,7 @@ target_link_libraries(open-broadcast-encoder_exe PRIVATE
   settings_lib
   calibrate_lib
   session_lib
+  commands_lib
   status_lib
   # httplib's TLS code is reached from control/backplane/bridge; on Windows the
   # static archives carry no OpenSSL reference of their own, so the executable
