@@ -7,10 +7,14 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QString>
+#include <QTableWidget>
 #include <QTimer>
 #include <QWidget>
 #include <algorithm>
@@ -86,6 +90,67 @@ bool shows(const char* text)
       != texts.cend();
 }
 
+// Every string any widget can render, announce or explain: one place to scan.
+std::vector<QString> widget_strings()
+{
+  std::vector<QString> out;
+  for (const QWidget* widget : QApplication::allWidgets()) {
+    out.push_back(widget->toolTip());
+    out.push_back(widget->statusTip());
+    out.push_back(widget->whatsThis());
+    out.push_back(widget->accessibleName());
+    out.push_back(widget->accessibleDescription());
+    out.push_back(widget->windowTitle());
+    if (const auto* label = qobject_cast<const QLabel*>(widget)) {
+      out.push_back(label->text());
+    }
+    if (const auto* edit = qobject_cast<const QLineEdit*>(widget)) {
+      out.push_back(edit->text());
+      out.push_back(edit->placeholderText());
+    }
+    if (const auto* button = qobject_cast<const QAbstractButton*>(widget)) {
+      out.push_back(button->text());
+    }
+    if (const auto* log = qobject_cast<const QPlainTextEdit*>(widget)) {
+      out.push_back(log->toPlainText());
+      out.push_back(log->placeholderText());
+    }
+    if (const auto* combo = qobject_cast<const QComboBox*>(widget)) {
+      out.push_back(combo->currentText());
+      for (int i = 0; i < combo->count(); ++i) {
+        out.push_back(combo->itemText(i));
+      }
+    }
+    if (const auto* table = qobject_cast<const QTableWidget*>(widget)) {
+      for (int row = 0; row < table->rowCount(); ++row) {
+        for (int column = 0; column < table->columnCount(); ++column) {
+          if (const QTableWidgetItem* item = table->item(row, column)) {
+            out.push_back(item->text());
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// How many widget strings carry `needle`, printing the first offender.
+int widget_mentions(const QString& needle)
+{
+  int hits = 0;
+  for (const QString& text : widget_strings()) {
+    if (text.contains(needle)) {
+      ++hits;
+      if (hits == 1) {
+        std::fprintf(stderr,
+                     "qt_ui_smoke: a widget carries the supplied secret: %s\n",
+                     text.toUtf8().constData());
+      }
+    }
+  }
+  return hits;
+}
+
 QList<QLineEdit*> bond_weights()
 {
   QWidget* top = window();
@@ -145,6 +210,12 @@ struct patch_sink
     if (patch.rist_address) {
       model.rist_address = patch.rist_address;
     }
+    if (patch.backplane_url) {
+      model.backplane_url = patch.backplane_url;
+    }
+    if (patch.encoder_name) {
+      model.encoder_name = patch.encoder_name;
+    }
     if (patch.mpegts_alignment) {
       model.mpegts_alignment = patch.mpegts_alignment;
     }
@@ -195,6 +266,34 @@ int main()
                ++previews;
                return true;
              });
+  int sign_ins = 0;
+  int sign_outs = 0;
+  int allocates = 0;
+  int end_sessions = 0;
+  table.bind(core::verb::hosted_sign_in,
+             [&sign_ins](const std::string&)
+             {
+               ++sign_ins;
+               return true;
+             });
+  table.bind(core::verb::hosted_sign_out,
+             [&sign_outs](const std::string&)
+             {
+               ++sign_outs;
+               return true;
+             });
+  table.bind(core::verb::hosted_allocate,
+             [&allocates](const std::string&)
+             {
+               ++allocates;
+               return true;
+             });
+  table.bind(core::verb::hosted_end_session,
+             [&end_sessions](const std::string&)
+             {
+               ++end_sessions;
+               return true;
+             });
 
   // Exactly main's call: one table, one factory.
   std::unique_ptr<ui_interface> ui = make_ui(table, [] {});
@@ -215,6 +314,8 @@ int main()
   config.bitrate_kbps = 8000;
   config.scaling_source = bitrate_source::remote_oob;
   config.rist_address = std::string("rist://10.9.0.14:5000");
+  config.backplane_url = std::string("https://backplane.test");
+  config.encoder_name = std::string("enc-01");
   config.mpegts_alignment = 3;
   config.uplinks.emplace();
   config.uplinks->push_back({"wan-1", 120});
@@ -416,6 +517,164 @@ int main()
   check(destination->text() == QStringLiteral("rist://198.51.100.7:5001"),
         "a refused address did not revert to the model");
   sink.refuse = false;
+
+  // -- Destination ▸ Session: fields, four verbs, and no token ---------
+  auto* backplane_edit = control<QLineEdit>("backplaneUrl");
+  auto* session_name = control<QLineEdit>("sessionEncoderName");
+  auto* token_label = control<QLabel>("deviceToken");
+  auto* hosted_state = control<QLabel>("hostedState");
+  auto* sign_in = control<QPushButton>("hostedSignIn");
+  auto* sign_out = control<QPushButton>("hostedSignOut");
+  auto* allocate = control<QPushButton>("hostedAllocate");
+  auto* end_session = control<QPushButton>("hostedEndSession");
+
+  check(backplane_edit != nullptr && session_name != nullptr
+            && token_label != nullptr && hosted_state != nullptr
+            && sign_in != nullptr && sign_out != nullptr && allocate != nullptr
+            && end_session != nullptr,
+        "the session panel is missing a control");
+  check(
+      backplane_edit != nullptr
+          && backplane_edit->text() == QStringLiteral("https://backplane.test"),
+      "the backplane URL did not take set_config");
+  check(session_name != nullptr
+            && session_name->text() == QStringLiteral("enc-01"),
+        "the encoder name did not take set_config");
+  check(token_label != nullptr
+            && token_label->text() == QStringLiteral("no token"),
+        "the token label did not start at no token");
+  check(
+      hosted_state != nullptr
+          && hosted_state->text() == QStringLiteral("allocated \u00b7 sess-42"),
+      "the state line did not carry the session state and id");
+
+  check(sign_in->isEnabled() && !sign_out->isEnabled() && !allocate->isEnabled()
+            && !end_session->isEnabled(),
+        "the hosted actions did not follow the signed-out, session-free state");
+  check(!end_session->toolTip().isEmpty(),
+        "a disabled hosted action did not say why");
+
+  // -- Sign in goes down on dispatch, up on the next state -------------
+  sign_in->click();
+  QCoreApplication::processEvents();
+  check(sign_ins == 1, "Sign in did not dispatch its verb");
+  check(!sign_in->isEnabled(),
+        "Sign in stayed enabled while a sign-in was in flight");
+  ui->set_hosted_state("Signed in.", false);
+  QCoreApplication::processEvents();
+  check(sign_in->isEnabled(),
+        "Sign in did not come back when the next state arrived");
+
+  // -- the supplied token reaches no widget ----------------------------
+  const QString token = QStringLiteral("tok-5f4c9d2a7e");
+  ui->set_hosted_token(token.toStdString());
+  QCoreApplication::processEvents();
+  check(token_label->text() == QStringLiteral("device token set"),
+        "the token label did not follow set_hosted_token");
+  check(!sign_in->isEnabled() && sign_out->isEnabled() && allocate->isEnabled(),
+        "the hosted actions did not follow a sign-in");
+  check(widget_mentions(token) == 0,
+        "the supplied device token reached a widget");
+
+  // -- End Session asks, and a cancel sends nothing --------------------
+  ui->set_hosted_session_held(true);
+  QCoreApplication::processEvents();
+  check(end_session->isEnabled() && !sign_in->isEnabled()
+            && !sign_out->isEnabled() && !allocate->isEnabled(),
+        "a held session did not leave End Session as the one live action");
+
+  end_session->click();
+  QCoreApplication::processEvents();
+  auto* box = window() == nullptr
+      ? nullptr
+      : window()->findChild<QMessageBox*>(QStringLiteral("endSessionConfirm"));
+  check(box != nullptr, "End Session did not ask for confirmation");
+  check(box != nullptr && box->text().contains(QStringLiteral("sess-42")),
+        "the confirmation did not name the session id");
+  auto* cancel = box == nullptr
+      ? nullptr
+      : box->findChild<QPushButton*>(QStringLiteral("endSessionConfirmCancel"));
+  check(cancel != nullptr, "the confirmation has no Cancel");
+  if (cancel != nullptr) {
+    cancel->click();
+  }
+  QCoreApplication::processEvents();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  check(end_sessions == 0, "a cancelled End Session dispatched anyway");
+  check(window() == nullptr
+            || window()->findChild<QMessageBox*>(
+                   QStringLiteral("endSessionConfirm"))
+                == nullptr,
+        "the confirmation outlived its Cancel");
+  check(end_session->isEnabled(), "End Session did not come back after Cancel");
+
+  // -- End Session asks, and an accept sends it exactly once -----------
+  end_session->click();
+  QCoreApplication::processEvents();
+  auto* second = window() == nullptr
+      ? nullptr
+      : window()->findChild<QMessageBox*>(QStringLiteral("endSessionConfirm"));
+  check(second != nullptr, "End Session did not ask the second time");
+  auto* accept = second == nullptr
+      ? nullptr
+      : second->findChild<QPushButton*>(
+          QStringLiteral("endSessionConfirmAccept"));
+  check(accept != nullptr, "the confirmation has no End Session button");
+  if (accept != nullptr) {
+    accept->click();
+  }
+  QCoreApplication::processEvents();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  QCoreApplication::processEvents();
+  check(end_sessions == 1,
+        "an accepted End Session did not dispatch its verb exactly once");
+  check(widget_mentions(token) == 0,
+        "the supplied device token reached a widget after the session actions");
+
+  ui->set_hosted_state("Session ended", false);
+  ui->set_hosted_session_held(false);
+  QCoreApplication::processEvents();
+  check(!end_session->isEnabled(),
+        "End Session stayed live with no session held");
+
+  // -- one backplane URL edit, one patch; a refusal reverts ------------
+  sink.calls = 0;
+  sink.last.clear();
+  backplane_edit->setText(QStringLiteral("https://backplane.next"));
+  backplane_edit->editingFinished();
+  const std::optional<core::config_patch> backplane_patch =
+      core::config_patch_from_json(sink.last);
+  check(sink.calls == 1,
+        "the backplane URL edit did not dispatch exactly one patch");
+  check(backplane_patch.has_value()
+            && core::config_patch_field_count(*backplane_patch) == 1
+            && backplane_patch->backplane_url.has_value()
+            && *backplane_patch->backplane_url == "https://backplane.next",
+        "the backplane URL patch carried more than its one field");
+
+  sink.refuse = true;
+  sink.calls = 0;
+  backplane_edit->setText(QStringLiteral("https://refused.example"));
+  backplane_edit->editingFinished();
+  check(sink.calls == 1, "the refused backplane URL edit did not dispatch");
+  check(backplane_edit->text() == QStringLiteral("https://backplane.next"),
+        "a refused backplane URL did not revert to the model");
+  sink.refuse = false;
+
+  // -- one encoder name edit, one patch --------------------------------
+  sink.calls = 0;
+  sink.last.clear();
+  session_name->setText(QStringLiteral("enc-02"));
+  session_name->editingFinished();
+  const std::optional<core::config_patch> name_patch =
+      core::config_patch_from_json(sink.last);
+  check(sink.calls == 1,
+        "the encoder name edit did not dispatch exactly one patch");
+  check(name_patch.has_value()
+            && core::config_patch_field_count(*name_patch) == 1
+            && name_patch->encoder_name.has_value()
+            && *name_patch->encoder_name == "enc-02",
+        "the encoder name patch carried more than its one field");
 
   // -- a bridged session has no bond rows -----------------------------
   core::status_snapshot bridged = idle;

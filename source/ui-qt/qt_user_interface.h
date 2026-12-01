@@ -23,6 +23,7 @@ class QPushButton;
 class QStackedWidget;
 class QTableWidget;
 class QToolButton;
+class QVBoxLayout;
 class QWidget;
 
 // The Qt front end: the same contract as the FLTK console, in a QApplication.
@@ -123,6 +124,11 @@ private:
   // One field per patch, through the table; a refusal puts the widget back.
   void dispatch_field(const core::config_patch& patch);
   void apply_lock_state();
+  void build_session_panel(QVBoxLayout* body, QWidget* page);
+  // The four verbs, and what the orchestrator's last word allows.
+  void apply_hosted_state();
+  void dispatch_hosted(core::verb id);
+  void confirm_end_session();
 
   core::command_table* commands_ = nullptr;
   std::unique_ptr<QApplication> app_;
@@ -158,6 +164,15 @@ private:
   QWidget* bond_rows_ = nullptr;
   QLabel* bond_note_ = nullptr;
   std::vector<QLineEdit*> bond_edits_;
+  QLineEdit* backplane_url_ = nullptr;
+  QLineEdit* session_encoder_name_ = nullptr;
+  QLabel* device_token_ = nullptr;
+  QLabel* hosted_state_line_ = nullptr;
+  QLabel* hosted_message_ = nullptr;
+  QPushButton* hosted_signin_ = nullptr;
+  QPushButton* hosted_signout_ = nullptr;
+  QPushButton* hosted_allocate_ = nullptr;
+  QPushButton* hosted_end_session_ = nullptr;
   // The status document's say over the pane; no config field holds these.
   bool destination_from_backplane_ = false;
   bool bridge_present_ = false;
@@ -171,5 +186,9 @@ private:
   bool loading_ = false;
   bool session_idle_ = true;
   std::string rate_owner_;
+  // The token's presence, never its value: set_hosted_token drops the string.
+  bool hosted_token_set_ = false;
+  bool hosted_held_ = false;
+  bool hosted_busy_ = false;
   std::function<void()> measure_all_;
 };

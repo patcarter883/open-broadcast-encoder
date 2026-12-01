@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QComboBox>
+#include <QDialog>
 #include <QFile>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -12,6 +13,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMainWindow>
+#include <QMessageBox>
 #include <QMetaObject>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -661,6 +663,8 @@ void qt_user_interface::build_destination_pane(QWidget* page)
 
   body->addLayout(form);
 
+  build_session_panel(body, page);
+
   auto* heading = new QLabel(QStringLiteral("Advanced"), page);
   heading->setObjectName(QStringLiteral("sectionTitle"));
   body->addWidget(heading);
@@ -730,6 +734,115 @@ void qt_user_interface::build_destination_pane(QWidget* page)
   apply_destination_state();
 }
 
+// Destination ▸ Session: the account, the allocation and the way out of one.
+void qt_user_interface::build_session_panel(QVBoxLayout* body, QWidget* page)
+{
+  auto* heading = new QLabel(QStringLiteral("Session"), page);
+  heading->setObjectName(QStringLiteral("sectionTitle"));
+  body->addWidget(heading);
+
+  auto* form = new QFormLayout();
+  form->setSpacing(10);
+  backplane_url_ = new QLineEdit(page);
+  backplane_url_->setObjectName(QStringLiteral("backplaneUrl"));
+  backplane_url_->setPlaceholderText(
+      QStringLiteral("https://backplane.example"));
+  form->addRow(QStringLiteral("Backplane URL"), backplane_url_);
+  session_encoder_name_ = new QLineEdit(page);
+  session_encoder_name_->setObjectName(QStringLiteral("sessionEncoderName"));
+  form->addRow(QStringLiteral("Encoder name"), session_encoder_name_);
+  device_token_ = new QLabel(QStringLiteral("no token"), page);
+  device_token_->setObjectName(QStringLiteral("deviceToken"));
+  device_token_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  form->addRow(QStringLiteral("Device token"), device_token_);
+  body->addLayout(form);
+
+  auto* buttons = new QWidget(page);
+  auto* row = new QHBoxLayout(buttons);
+  row->setContentsMargins(0, 0, 0, 0);
+  row->setSpacing(8);
+  hosted_signin_ = new QPushButton(QStringLiteral("Sign in"), buttons);
+  hosted_signin_->setObjectName(QStringLiteral("hostedSignIn"));
+  hosted_signout_ = new QPushButton(QStringLiteral("Sign out"), buttons);
+  hosted_signout_->setObjectName(QStringLiteral("hostedSignOut"));
+  hosted_allocate_ = new QPushButton(QStringLiteral("Allocate"), buttons);
+  hosted_allocate_->setObjectName(QStringLiteral("hostedAllocate"));
+  hosted_end_session_ = new QPushButton(QStringLiteral("End Session"), buttons);
+  hosted_end_session_->setObjectName(QStringLiteral("hostedEndSession"));
+  row->addWidget(hosted_signin_);
+  row->addWidget(hosted_signout_);
+  row->addWidget(hosted_allocate_);
+  row->addWidget(hosted_end_session_);
+  row->addStretch(1);
+  body->addWidget(buttons);
+
+  hosted_state_line_ = new QLabel(QStringLiteral("no session"), page);
+  hosted_state_line_->setObjectName(QStringLiteral("hostedState"));
+  hosted_state_line_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  body->addWidget(hosted_state_line_);
+
+  hosted_message_ = new QLabel(page);
+  hosted_message_->setObjectName(QStringLiteral("hostedMessage"));
+  hosted_message_->setWordWrap(true);
+  body->addWidget(hosted_message_);
+
+  QObject::connect(
+      backplane_url_,
+      &QLineEdit::editingFinished,
+      page,
+      [this]
+      {
+        if (loading_) {
+          return;
+        }
+        const std::string text = backplane_url_->text().trimmed().toStdString();
+        if (model_.backplane_url.has_value() && *model_.backplane_url == text) {
+          return;
+        }
+        core::config_patch patch;
+        patch.backplane_url = text;
+        dispatch_field(patch);
+      });
+
+  QObject::connect(
+      session_encoder_name_,
+      &QLineEdit::editingFinished,
+      page,
+      [this]
+      {
+        if (loading_) {
+          return;
+        }
+        const std::string text =
+            session_encoder_name_->text().trimmed().toStdString();
+        if (model_.encoder_name.has_value() && *model_.encoder_name == text) {
+          return;
+        }
+        core::config_patch patch;
+        patch.encoder_name = text;
+        dispatch_field(patch);
+      });
+
+  QObject::connect(hosted_signin_,
+                   &QPushButton::clicked,
+                   page,
+                   [this] { dispatch_hosted(core::verb::hosted_sign_in); });
+  QObject::connect(hosted_signout_,
+                   &QPushButton::clicked,
+                   page,
+                   [this] { dispatch_hosted(core::verb::hosted_sign_out); });
+  QObject::connect(hosted_allocate_,
+                   &QPushButton::clicked,
+                   page,
+                   [this] { dispatch_hosted(core::verb::hosted_allocate); });
+  QObject::connect(hosted_end_session_,
+                   &QPushButton::clicked,
+                   page,
+                   [this] { confirm_end_session(); });
+
+  apply_hosted_state();
+}
+
 void qt_user_interface::set_config(const core::config_patch& current)
 {
   model_ = current;
@@ -789,6 +902,14 @@ void qt_user_interface::populate_panes(const core::config_patch& current)
   if (advanced_alignment_ != nullptr && current.mpegts_alignment.has_value()) {
     advanced_alignment_->setText(QString::number(*current.mpegts_alignment));
   }
+  if (backplane_url_ != nullptr) {
+    backplane_url_->setText(
+        QString::fromStdString(current.backplane_url.value_or(std::string {})));
+  }
+  if (session_encoder_name_ != nullptr) {
+    session_encoder_name_->setText(
+        QString::fromStdString(current.encoder_name.value_or(std::string {})));
+  }
   loading_ = false;
   rebuild_bond_rows();
 }
@@ -834,6 +955,17 @@ void qt_user_interface::apply_destination_state()
   bridge_chip_->setText(bridge_present_ ? QStringLiteral("bridge present")
                                         : QString());
   bridge_chip_->setVisible(bridge_present_);
+  if (hosted_state_line_ != nullptr) {
+    if (session_id_.empty()) {
+      hosted_state_line_->setText(QStringLiteral("no session"));
+    } else {
+      QString line = QString::fromStdString(session_state_);
+      if (!line.isEmpty()) {
+        line += QStringLiteral(" · ");
+      }
+      hosted_state_line_->setText(line + QString::fromStdString(session_id_));
+    }
+  }
 }
 
 // A bridged session has no bond rows: the router owns the bond.
@@ -921,7 +1053,9 @@ void qt_user_interface::apply_lock_state()
                                    encode_codec_,
                                    encode_encoder_,
                                    encode_scaling_,
-                                   advanced_alignment_};
+                                   advanced_alignment_,
+                                   backplane_url_,
+                                   session_encoder_name_};
   for (QWidget* field : fixed_fields) {
     if (field != nullptr) {
       field->setEnabled(idle);
@@ -1101,11 +1235,151 @@ void qt_user_interface::set_upload_calibrate_enabled(bool) {}
 
 void qt_user_interface::refresh_uplinks_label() {}
 
-void qt_user_interface::set_hosted_state(const std::string&, bool) {}
+void qt_user_interface::set_hosted_state(const std::string& text, bool is_error)
+{
+  if (hosted_message_ == nullptr) {
+    return;
+  }
+  const QString line = QString::fromStdString(text);
+  QMetaObject::invokeMethod(
+      hosted_message_,
+      [this, line, is_error]
+      {
+        hosted_busy_ = false;
+        hosted_message_->setText(line);
+        hosted_message_->setProperty("failed", is_error);
+        hosted_message_->style()->unpolish(hosted_message_);
+        hosted_message_->style()->polish(hosted_message_);
+        apply_hosted_state();
+      },
+      Qt::QueuedConnection);
+}
 
-void qt_user_interface::set_hosted_token(const std::string&) {}
+// The value is dropped here; only the fact of a token crosses to the widgets.
+void qt_user_interface::set_hosted_token(const std::string& token)
+{
+  if (device_token_ == nullptr) {
+    return;
+  }
+  const bool present = !token.empty();
+  QMetaObject::invokeMethod(
+      device_token_,
+      [this, present]
+      {
+        hosted_token_set_ = present;
+        hosted_busy_ = false;
+        apply_hosted_state();
+      },
+      Qt::QueuedConnection);
+}
 
-void qt_user_interface::set_hosted_session_held(bool) {}
+void qt_user_interface::set_hosted_session_held(bool held)
+{
+  if (hosted_end_session_ == nullptr) {
+    return;
+  }
+  QMetaObject::invokeMethod(
+      hosted_end_session_,
+      [this, held]
+      {
+        hosted_held_ = held;
+        hosted_busy_ = false;
+        apply_hosted_state();
+      },
+      Qt::QueuedConnection);
+}
+
+// What the orchestrator's last word allows; the pane adds no rule of its own.
+void qt_user_interface::apply_hosted_state()
+{
+  if (hosted_signin_ == nullptr) {
+    return;
+  }
+  device_token_->setText(hosted_token_set_ ? QStringLiteral("device token set")
+                                           : QStringLiteral("no token"));
+  auto allow = [](QPushButton* button, bool on, const QString& why)
+  {
+    button->setEnabled(on);
+    button->setToolTip(on ? QString() : why);
+  };
+
+  if (hosted_busy_) {
+    for (QPushButton* button : {hosted_signin_,
+                                hosted_signout_,
+                                hosted_allocate_,
+                                hosted_end_session_})
+    {
+      button->setEnabled(false);
+      button->setToolTip(
+          QStringLiteral("A hosted request is already running."));
+    }
+    return;
+  }
+  const QString in_session = QStringLiteral("End the session first.");
+  allow(hosted_signin_,
+        !hosted_token_set_ && !hosted_held_,
+        hosted_held_ ? in_session : QStringLiteral("Already signed in."));
+  allow(hosted_signout_,
+        hosted_token_set_ && !hosted_held_,
+        hosted_held_ ? in_session : QStringLiteral("Not signed in."));
+  allow(hosted_allocate_,
+        hosted_token_set_ && !hosted_held_,
+        hosted_held_ ? in_session : QStringLiteral("Sign in first."));
+  allow(
+      hosted_end_session_, hosted_held_, QStringLiteral("No session is held."));
+}
+
+// Every action here is long-running: go down now, and the next state lifts it.
+void qt_user_interface::dispatch_hosted(core::verb id)
+{
+  if (commands_ == nullptr) {
+    return;
+  }
+  hosted_busy_ = true;
+  apply_hosted_state();
+  if (!commands_->dispatch({id, {}})) {
+    hosted_busy_ = false;
+    apply_hosted_state();
+  }
+}
+
+// The one action that cannot be undone asks first, and names what it ends.
+void qt_user_interface::confirm_end_session()
+{
+  if (window_ == nullptr || hosted_end_session_ == nullptr || hosted_busy_) {
+    return;
+  }
+  auto* box = new QMessageBox(window_.get());
+  box->setObjectName(QStringLiteral("endSessionConfirm"));
+  box->setIcon(QMessageBox::Warning);
+  box->setWindowTitle(QStringLiteral("End session"));
+  const QString id = QString::fromStdString(session_id_);
+  box->setText(id.isEmpty()
+                   ? QStringLiteral("End this session? It stops the stream and "
+                                    "deallocates it; it cannot be undone.")
+                   : QStringLiteral("End session %1? It stops the stream and "
+                                    "deallocates it; it cannot be undone.")
+                         .arg(id));
+  auto* end =
+      box->addButton(QStringLiteral("End Session"), QMessageBox::AcceptRole);
+  end->setObjectName(QStringLiteral("endSessionConfirmAccept"));
+  auto* cancel =
+      box->addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
+  cancel->setObjectName(QStringLiteral("endSessionConfirmCancel"));
+  box->setDefaultButton(cancel);
+  box->setEscapeButton(cancel);
+  QObject::connect(cancel, &QPushButton::clicked, box, &QDialog::reject);
+  QObject::connect(end,
+                   &QPushButton::clicked,
+                   box,
+                   [this, box]
+                   {
+                     box->accept();
+                     dispatch_hosted(core::verb::hosted_end_session);
+                   });
+  QObject::connect(box, &QDialog::finished, box, &QObject::deleteLater);
+  box->open();
+}
 
 void qt_user_interface::set_stream_stopped() {}
 
