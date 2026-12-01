@@ -37,6 +37,7 @@
 #include "backplane/link_samples.h"
 #include "bridge/actuate.h"
 #include "bridge/bridge_client.h"
+#include "bridge/bridge_token_store.h"
 #include "bridge/discovery.h"
 #include "bridge/join_interface.h"
 #include "bridge/mdns.h"
@@ -1198,6 +1199,8 @@ static void bridge_claim()
           }
           return;
         }
+        bridge_token_store::remember(ctx.lib.bridge_ctl, outcome.new_token);
+        save_settings_to_disk();
         if (ctx.ui != nullptr) {
           // Handed out exactly once; the bridge keeps only the hash from here
           // on.
@@ -1207,8 +1210,7 @@ static void bridge_claim()
                                         "Claimed " + outcome.report.bridge_uid,
                                         false);
         }
-        transport_log("Bridge claimed: " + outcome.report.bridge_uid
-                      + ". Save settings to keep the token.\n");
+        transport_log("Bridge claimed: " + outcome.report.bridge_uid + ".\n");
         report_bridge(outcome);
       }));
 }
@@ -1804,6 +1806,11 @@ static void hosted_allocate()
           return;
         }
 
+        if (!outcome.new_token.empty()) {
+          bridge_token_store::remember(ctx.lib.bridge_ctl, outcome.new_token);
+          save_settings_to_disk();
+        }
+
         if (ctx.ui != nullptr) {
           ctx.ui->set_hosted_state(
               outcome.bridged
@@ -1811,7 +1818,7 @@ static void hosted_allocate()
                       + outcome.bridge_uid
                   : "Allocated " + outcome.session.session_id + " (direct)",
               false);
-          // Handed over exactly once, and never rendered.
+          // Display only: the app owns the secret and has persisted it.
           if (!outcome.new_token.empty()) {
             ctx.ui->set_bridge_token(outcome.new_token);
           }
@@ -2987,6 +2994,7 @@ static auto config_snapshot() -> core::config_patch
   patch.encrypt_wan_leg = ctx.lib.bridge_ctl.encrypt_wan_leg;
   patch.bridge_address = ctx.lib.bridge_ctl.address;
   patch.bridge_listen_url = ctx.lib.bridge_ctl.listen_url;
+  patch.bridge_listen_miface = ctx.lib.bridge_ctl.listen_miface;
   patch.bridge_forward_to = ctx.lib.bridge_ctl.forward_to;
   patch.bridge_interface = ctx.lib.bridge_ctl.interface_name;
   patch.uplinks.emplace();

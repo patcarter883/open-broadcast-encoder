@@ -142,6 +142,19 @@ target_compile_features(ubus_test PRIVATE cxx_std_20)
 
 catch_discover_tests(ubus_test)
 
+# The claimed bridge token is the app's to hold and to register for redaction:
+# pinned here because a UI build may do neither.
+add_executable(bridge_token_store_test source/bridge_token_store_test.cpp)
+target_link_libraries(
+    bridge_token_store_test PRIVATE
+    bridge_lib
+    open-broadcast-encoder_lib
+    Catch2::Catch2WithMain
+)
+target_compile_features(bridge_token_store_test PRIVATE cxx_std_20)
+
+catch_discover_tests(bridge_token_store_test)
+
 add_executable(mdns_test source/mdns_test.cpp)
 target_link_libraries(
     mdns_test PRIVATE

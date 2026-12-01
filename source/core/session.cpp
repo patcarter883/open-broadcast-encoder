@@ -257,6 +257,11 @@ auto session::apply(const config_patch& patch) -> apply_result
          lib_.bridge_ctl.listen_url,
          configurable,
          result);
+  assign("bridge_listen_miface",
+         patch.bridge_listen_miface,
+         lib_.bridge_ctl.listen_miface,
+         configurable,
+         result);
   assign("bridge_forward_to",
          patch.bridge_forward_to,
          lib_.bridge_ctl.forward_to,

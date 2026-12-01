@@ -1406,15 +1406,7 @@ void user_interface::set_bridge_discovered(const std::string& uid,
 
 void user_interface::set_bridge_token(const std::string& token)
 {
-  // M1.9/H2: the token is never rendered, logged or put in a URL. Register it
-  // before anything else can see it, and show only that one is held.
-  if (!token.empty()) {
-    secrets::register_secret(token);
-  }
   lock();
-  if (bridge_config_ptr != nullptr) {
-    bridge_config_ptr->token = token;
-  }
   bridge_token_output->value(token.empty() ? "not claimed" : "set");
   bridge_token_output->redraw();
   unlock();

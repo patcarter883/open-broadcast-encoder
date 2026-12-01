@@ -18,6 +18,8 @@ target_sources(bridge_lib ${warning_guard}
     discovery.cpp
     bridge_client.h
     bridge_client.cpp
+    bridge_token_store.h
+    bridge_token_store.cpp
     reporting.h
     reporting.cpp
     reporting_httplib.cpp

@@ -40,6 +40,7 @@ struct config_patch
   std::optional<bool> encrypt_wan_leg;
   std::optional<std::string> bridge_address;
   std::optional<std::string> bridge_listen_url;
+  std::optional<std::string> bridge_listen_miface;
   std::optional<std::string> bridge_forward_to;
   std::optional<std::string> bridge_interface;
   // A patch carries only the legs it changes; apply matches them by name.

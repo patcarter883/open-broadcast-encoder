@@ -160,6 +160,9 @@ auto read_field(std::string_view key,
   if (key == "bridge_listen_url") {
     return take_string(value, out.bridge_listen_url);
   }
+  if (key == "bridge_listen_miface") {
+    return take_string(value, out.bridge_listen_miface);
+  }
   if (key == "bridge_forward_to") {
     return take_string(value, out.bridge_forward_to);
   }
@@ -275,6 +278,9 @@ auto config_patch_to_json(const config_patch& patch) -> std::string
   if (patch.bridge_listen_url.has_value()) {
     out["bridge_listen_url"] = *patch.bridge_listen_url;
   }
+  if (patch.bridge_listen_miface.has_value()) {
+    out["bridge_listen_miface"] = *patch.bridge_listen_miface;
+  }
   if (patch.bridge_forward_to.has_value()) {
     out["bridge_forward_to"] = *patch.bridge_forward_to;
   }
@@ -315,6 +321,7 @@ auto config_patch_field_count(const config_patch& patch) -> std::size_t
   count += patch.encrypt_wan_leg.has_value() ? 1 : 0;
   count += patch.bridge_address.has_value() ? 1 : 0;
   count += patch.bridge_listen_url.has_value() ? 1 : 0;
+  count += patch.bridge_listen_miface.has_value() ? 1 : 0;
   count += patch.bridge_forward_to.has_value() ? 1 : 0;
   count += patch.bridge_interface.has_value() ? 1 : 0;
   count += patch.uplinks.has_value() ? 1 : 0;

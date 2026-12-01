@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "core/config_patch_json.h"
 #include "core/session_host.h"
 
 namespace
@@ -89,6 +90,7 @@ auto full_patch() -> core::config_patch
   p.encrypt_wan_leg = true;
   p.bridge_address = "10.0.0.30";
   p.bridge_listen_url = "rist://0.0.0.0:5100";
+  p.bridge_listen_miface = "eth1";
   p.bridge_forward_to = "10.0.0.40:5100";
   p.bridge_interface = "wan2";
   return p;
@@ -111,6 +113,7 @@ auto fixed_field_names() -> std::vector<std::string>
           "encrypt_wan_leg",
           "bridge_address",
           "bridge_listen_url",
+          "bridge_listen_miface",
           "bridge_forward_to",
           "bridge_interface"};
 }
@@ -148,6 +151,7 @@ TEST_CASE("a patch applies every field it carries and leaves the others alone")
   CHECK(lib.bridge_ctl.encrypt_wan_leg);
   CHECK(lib.bridge_ctl.address == "10.0.0.30");
   CHECK(lib.bridge_ctl.listen_url == "rist://0.0.0.0:5100");
+  CHECK(lib.bridge_ctl.listen_miface == "eth1");
   CHECK(lib.bridge_ctl.forward_to == "10.0.0.40:5100");
   CHECK(lib.bridge_ctl.interface_name == "wan2");
 
@@ -155,6 +159,45 @@ TEST_CASE("a patch applies every field it carries and leaves the others alone")
   CHECK(lib.output_cfg.buffer_min == 1000);
   CHECK(lib.bridge_ctl.token.empty());
   CHECK(lib.hosted.device_token.empty());
+}
+
+TEST_CASE("bridge_listen_miface round-trips through the patch json")
+{
+  core::config_patch p;
+  p.bridge_listen_miface = "eth1";
+
+  CHECK(core::config_patch_field_count(p) == 1);
+  const std::string text = core::config_patch_to_json(p);
+  CHECK(text == R"({"bridge_listen_miface":"eth1"})");
+
+  const auto parsed = core::config_patch_from_json(text);
+  REQUIRE(parsed.has_value());
+  CHECK(parsed->bridge_listen_miface == std::optional<std::string> {"eth1"});
+}
+
+TEST_CASE("the join interface applies when idle and is refused while streaming")
+{
+  core::config_patch p;
+  p.bridge_listen_miface = "eth1";
+
+  library idle_lib;
+  counter idle_saved;
+  core::session idle {idle_lib, std::ref(idle_saved)};
+  const auto applied = idle.apply(p);
+  CHECK(applied.changed);
+  CHECK(applied.refused.empty());
+  CHECK(idle_lib.bridge_ctl.listen_miface == "eth1");
+
+  library busy_lib;
+  counter busy_saved;
+  fake_host host;
+  host.current = core::session_state::streaming;
+  core::session busy {busy_lib, std::ref(busy_saved), &host};
+  busy.set_running(true);
+  const auto refused = busy.apply(p);
+  CHECK_FALSE(refused.changed);
+  CHECK(refused.refused == std::vector<std::string> {"bridge_listen_miface"});
+  CHECK(busy_lib.bridge_ctl.listen_miface.empty());
 }
 
 TEST_CASE("rist_address re-derives host and port through the tree's parser")
@@ -276,6 +319,7 @@ TEST_CASE(
                                      "encrypt_wan_leg",
                                      "bridge_address",
                                      "bridge_listen_url",
+                                     "bridge_listen_miface",
                                      "bridge_forward_to",
                                      "bridge_interface"});
   CHECK(lib.encode_cfg.bitrate.load() == 9000);
