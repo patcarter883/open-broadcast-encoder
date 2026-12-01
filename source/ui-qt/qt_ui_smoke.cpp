@@ -518,8 +518,7 @@ int main()
       {core::link_state::idle, true, false, "idle"},
       {core::link_state::starting, false, true, "starting"},
       {core::link_state::streaming, false, true, "streaming"},
-      // A stop in flight arrives as streaming: main drains on the wire.
-      {core::link_state::streaming, false, true, "stopping"},
+      {core::link_state::stopping, false, false, "stopping"},
       {core::link_state::failed, true, false, "failed"},
   };
   for (const matrix_row& entry : matrix) {
@@ -545,6 +544,14 @@ int main()
   check(action_stop != nullptr
             && action_stop->toolTip() == QStringLiteral("Cancel the start."),
         "a start in flight cannot be abandoned");
+
+  // The stop deadline is not a live stream: neither button offers anything.
+  set_state(core::link_state::stopping);
+  check(action_start != nullptr && action_stop != nullptr
+            && !action_start->isEnabled() && !action_stop->isEnabled()
+            && action_start->toolTip() == QStringLiteral("Stopping…")
+            && action_stop->toolTip() == QStringLiteral("Stopping…"),
+        "a stop in flight still offered a second action");
 
   // -- one click, one dispatch, and the state still decides -----------
   set_state(core::link_state::idle);

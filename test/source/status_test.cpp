@@ -119,6 +119,31 @@ TEST_CASE("A default snapshot serialises as idle", "[seam][status]")
   CHECK(j["uptime_s"].is_number_unsigned());
 }
 
+TEST_CASE("The document spells all five link states", "[seam][status]")
+{
+  struct row
+  {
+    core::link_state state;
+    const char* json;
+    const char* word;
+  };
+  const row rows[] = {
+      {core::link_state::idle, "idle", "Idle"},
+      {core::link_state::starting, "starting", "Starting…"},
+      {core::link_state::streaming, "streaming", "Streaming"},
+      {core::link_state::stopping, "stopping", "Stopping…"},
+      {core::link_state::failed, "failed", "Failed"},
+  };
+  for (const row& r : rows) {
+    core::status_snapshot s;
+    s.state = r.state;
+    s.state_text = core::state_text_of(r.state);
+    const auto j = nlohmann::json::parse(core::to_json(s));
+    CHECK(j["state"] == r.json);
+    CHECK(j["state_text"] == r.word);
+  }
+}
+
 TEST_CASE("Peers and a decision round-trip as data, not strings",
           "[seam][status]")
 {

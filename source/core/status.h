@@ -17,6 +17,7 @@ enum class link_state
   idle,
   starting,
   streaming,
+  stopping,
   failed
 };
 
@@ -92,5 +93,8 @@ struct status_snapshot
 };
 
 std::string to_json(const status_snapshot&);
+
+// The operator's word; the enum spelling is the document's `state`.
+auto state_text_of(link_state) -> const char*;
 
 }  // namespace core

@@ -2041,8 +2041,7 @@ auto link_state_of(core::session_state state) -> core::link_state
     case core::session_state::streaming:
       return core::link_state::streaming;
     case core::session_state::stopping:
-      // Still on the wire while it drains.
-      return core::link_state::streaming;
+      return core::link_state::stopping;
     case core::session_state::failed:
       return core::link_state::failed;
     case core::session_state::idle:
@@ -2079,6 +2078,7 @@ static auto status_context(const source_geometry& geometry)
   core::collect_context out;
   out.encoder_name = ctx.lib.encoder_name;
   out.state = link_state_of(g_host.state());
+  out.state_text = core::state_text_of(out.state);
   out.input_summary = input_summary_now();
   out.width = geometry.width;
   out.height = geometry.height;

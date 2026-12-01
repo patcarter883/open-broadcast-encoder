@@ -1676,6 +1676,11 @@ void qt_user_interface::apply_action_state(core::link_state state)
       allow(action_start_, false, QStringLiteral("Already streaming."));
       allow(action_stop_, true, QString());
       break;
+    case core::link_state::stopping:
+      // session::stop refuses a second one, so neither button may offer it.
+      allow(action_start_, false, QStringLiteral("Stopping…"));
+      allow(action_stop_, false, QStringLiteral("Stopping…"));
+      break;
     case core::link_state::failed:
       allow(action_start_, true, QString());
       allow(action_stop_, false, QStringLiteral("Nothing is running."));

@@ -22,6 +22,8 @@ const char* to_text(link_state s)
       return "starting";
     case link_state::streaming:
       return "streaming";
+    case link_state::stopping:
+      return "stopping";
     case link_state::failed:
       return "failed";
   }
@@ -63,6 +65,25 @@ nlohmann::ordered_json decision_to_json(const abr_decision& d)
 }
 
 }  // namespace
+
+// Cased and ellipsised: this one is read, not matched.
+auto state_text_of(link_state s) -> const char*
+{
+  switch (s) {
+    case link_state::idle:
+      return "Idle";
+    case link_state::starting:
+      return "Starting…";
+    case link_state::streaming:
+      return "Streaming";
+    case link_state::stopping:
+      return "Stopping…";
+    case link_state::failed:
+      return "Failed";
+  }
+  // Never "Idle": a client acts on it.
+  return "Unknown";
+}
 
 std::string to_json(const status_snapshot& s)
 {
