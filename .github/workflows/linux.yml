@@ -54,6 +54,10 @@ jobs:
       - name: Build
         run: cmake --build build-rel -j"$(nproc)"
 
+      - name: Warm the GStreamer registry
+        # A cold registry built by parallel test processes is a race.
+        run: gst-inspect-1.0 -b > /dev/null 2>&1 || true
+
       - name: Test
         # The suite drives real GStreamer element chains, so the plugin set
         # installed above is part of the test environment, not just the build.

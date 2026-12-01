@@ -63,8 +63,13 @@ TEST_CASE("a stalled preview sink drops frames without parking the reader",
   const std::string description = appsrc_policy::preview_video_src()
       + " ! fakesink name=sink sync=false async=false";
   guard.pipeline = gst_parse_launch(description.c_str(), &error);
+  const std::string parse_error = error != nullptr ? error->message : "";
+  if (error != nullptr) {
+    g_error_free(error);
+  }
   REQUIRE(guard.pipeline != nullptr);
-  REQUIRE(error == nullptr);
+  INFO("gst parse: " << parse_error);
+  REQUIRE(parse_error.empty());
 
   GstElement* const src =
       gst_bin_get_by_name(GST_BIN(guard.pipeline), "rawvideo");

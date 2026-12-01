@@ -101,6 +101,7 @@ TEST_CASE("the raw ingest tells the plugin to start and stop with it",
   gst_init(nullptr, nullptr);
 
   pipeline_guard guard;
+  GError* parse_error = nullptr;
   guard.pipeline = gst_parse_launch(
       "appsrc name=rawvideo is-live=true format=time "
       "caps=video/x-raw,format=NV12,width=64,height=64,framerate=30/1 "
@@ -108,7 +109,12 @@ TEST_CASE("the raw ingest tells the plugin to start and stop with it",
       "appsrc name=rawaudio is-live=true format=time "
       "caps=audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved "
       "! fakesink async=false sync=false",
-      nullptr);
+      &parse_error);
+  const std::string why = parse_error != nullptr ? parse_error->message : "";
+  if (parse_error != nullptr) {
+    g_error_free(parse_error);
+  }
+  INFO("gst parse: " << why);
   REQUIRE(guard.pipeline != nullptr);
 
   auto* video = gst_bin_get_by_name(GST_BIN(guard.pipeline), "rawvideo");

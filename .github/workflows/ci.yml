@@ -75,6 +75,7 @@ jobs:
         dnf install -y
         gcc gcc-c++ clang compiler-rt cmake ninja-build pkgconf-pkg-config make
         gstreamer1-devel gstreamer1-plugins-base-devel openssl-devel
+        qt6-qtbase-devel qt6-qtbase-gui
         libX11-devel libXcursor-devel libXfixes-devel libXinerama-devel
         libXft-devel fontconfig-devel libXrender-devel mesa-libGL-devel
         meson curl zip unzip tar which findutils
@@ -90,6 +91,11 @@ jobs:
 
     - name: Build
       run: cmake --build build/sanitize -j 2
+
+    # The suite runs GStreamer chains; a cold registry built by parallel test
+    # processes is a race, and two tests once failed on it.
+    - name: Warm the GStreamer registry
+      run: gst-inspect-1.0 -b > /dev/null 2>&1 || true
 
     - name: Test
       working-directory: build/sanitize
@@ -134,7 +140,7 @@ jobs:
       run: >-
         apt-get install -y --no-install-recommends
         build-essential cmake ninja-build pkg-config meson
-        libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+        libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-tools
         libssl-dev
         qt6-base-dev qt6-base-dev-tools qt6-qpa-plugins
         libgl1-mesa-dev libx11-dev libxft-dev libfontconfig1-dev
@@ -176,6 +182,9 @@ jobs:
         ninja -C build-qt -t commands open-broadcast-encoder \
           | grep -q 'qrc_uiqt_theme' \
           || { echo "the Qt binary has no theme resource"; exit 1; }
+
+    - name: Warm the GStreamer registry
+      run: gst-inspect-1.0 -b > /dev/null 2>&1 || true
 
     - name: The Qt window opens headless
       working-directory: build-qt

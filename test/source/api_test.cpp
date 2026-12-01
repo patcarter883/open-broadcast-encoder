@@ -350,13 +350,16 @@ TEST_CASE(
 TEST_CASE("a token file that cannot be written stops the server starting")
 {
   rig r;
-  const auto locked = r.dir / "locked";
-  std::filesystem::create_directories(locked);
-  REQUIRE(::chmod(locked.c_str(), 0500) == 0);
+  // A parent that is a regular file, not a directory: the open fails for every
+  // user, including root, so the test does not depend on permission bits.
+  const auto blocker = r.dir / "blocker";
+  {
+    std::ofstream(blocker) << "not a directory";
+  }
+  REQUIRE(std::filesystem::is_regular_file(blocker));
 
-  const auto path = (locked / "token").string();
+  const auto path = (blocker / "token").string();
   const bool started = r.start_on(0, path);
-  ::chmod(locked.c_str(), 0700);
 
   CHECK_FALSE(started);
   CHECK(r.server->bound_port() == 0);

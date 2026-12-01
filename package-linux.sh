@@ -84,8 +84,11 @@ cat > "${HEADER}" <<'EOF_HEADER'
 # open-broadcast-encoder — self-extracting single-file bundle
 #
 # Requirements on target CachyOS system:
-#   pacman -S gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad
+#   pacman -S gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad mesa
+#   (Qt 6Gui needs libGLX/libOpenGL from mesa; a desktop install has them.)
 #   NDI SDK must be installed separately (provides libndi.so.6)
+#   pacman -S qt6-base qt6-wayland  (Qt is dynamically linked; it is not bundled)
+#   For a self-contained Linux artefact use the AppImage the release builds.
 #
 # Usage: ./open-broadcast-encoder-linux-x86_64.run [args...]
 #        ./open-broadcast-encoder-linux-x86_64.run --reinstall   (force re-extract)
@@ -118,7 +121,11 @@ sed -i "s/__APPVERSION__/${VERSION}/" "${HEADER}"
 
 # ---- Assemble: header + gzipped tarball -------------------------------------
 ARCHIVE="$(mktemp)"
-tar -czf "${ARCHIVE}" -C "${STAGE}" "./${APPNAME}"
+# The bundle carries the binary, and the Qt runtime staged beside it.
+ARCHIVE_ITEMS=("./${APPNAME}")
+[ -d "${STAGE}/lib" ] && ARCHIVE_ITEMS+=("./lib")
+[ -d "${STAGE}/plugins" ] && ARCHIVE_ITEMS+=("./plugins")
+tar -czf "${ARCHIVE}" -C "${STAGE}" "${ARCHIVE_ITEMS[@]}"
 cat "${HEADER}" "${ARCHIVE}" > "${OUTPUT}"
 chmod +x "${OUTPUT}"
 rm -f "${HEADER}" "${ARCHIVE}"
@@ -134,5 +141,5 @@ fi
 
 echo ">> Built ${OUTPUT}"
 echo "   version : ${VERSION}"
-echo "   size    : $(du -h "${OUTPUT}" | cut -f1)"
-echo "   binary  : $(du -h "${STAGE}/${APPNAME}" | cut -f1) (sha256 ${EXPECTED:0:12}…, verified)"
+echo "   size    : $(du -h --apparent-size "${OUTPUT}" | cut -f1)"
+echo "   binary  : $(du -h --apparent-size "${STAGE}/${APPNAME}" | cut -f1) (sha256 ${EXPECTED:0:12}…, verified)"
