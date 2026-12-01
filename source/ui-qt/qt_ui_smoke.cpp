@@ -1072,6 +1072,14 @@ int main()
 
   check(window() != nullptr, "no top-level window after the spin");
 
+  // A missing resource leaves an unstyled window that no other check would see.
+  const QString sheet =
+      window() == nullptr ? QString() : window()->styleSheet();
+  check(!sheet.isEmpty(),
+        "the theme stylesheet is empty (:/theme.qss missing)");
+  check(sheet.contains(QStringLiteral("QWidget#rail")),
+        "the theme stylesheet did not carry the console palette");
+
   QPlainTextEdit* transport = pane(QStringLiteral("transportLog"));
   check(transport != nullptr
             && transport->toPlainText().contains("transport line one"),

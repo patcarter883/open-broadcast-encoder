@@ -293,6 +293,7 @@ jobs:
   #
   # Runtime dependency: GStreamer, and it is bundled — the zip carries the
   # GStreamer DLLs and plugins so the target machine needs none installed.
+  # Qt lane (not shipped yet): `windeployqt --no-translations` costs 30 MB across 15 files, measured by the probe; theme.qss is a compiled resource, so nothing else is copied.
   # ===========================================================================
   windows:
     runs-on: windows-latest

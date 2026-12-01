@@ -147,3 +147,77 @@ jobs:
     - name: Test
       working-directory: build
       run: ctest --output-on-failure --no-tests=error -C Release -j 2
+
+  # The Qt front end on a distro Qt: the migration target only earns trust by
+  # configuring, building and opening its window headlessly on a runner.
+  #
+  # ubuntu:26.04 in a container, not the 24.04 runner image: the tree's GStreamer
+  # floor is 1.28 and noble ships 1.24, so a bare ubuntu-latest configure dies
+  # before Qt is reached. Resolute carries GStreamer 1.28.2 and Qt 6.10.2.
+  #
+  # qt6-base-dev, qt6-base-dev-tools (rcc, for qt_add_resources) and
+  # qt6-qpa-plugins (the offscreen platform plugin qt_ui_smoke runs on) are named
+  # here so an image change that drops one is a red job at the step that needs it.
+  #
+  # meson and the X11/fontconfig headers are not for Qt: the Qt lane still builds
+  # the FLTK and rist-cpp externals, and librist is a meson project.
+  qt-lane:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+
+    steps:
+    - name: Install git for checkout
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends git ca-certificates
+
+    - uses: actions/checkout@v4
+      with: { submodules: recursive }
+
+    - name: Install build dependencies and the pinned Qt 6 packages
+      run: >-
+        apt-get install -y --no-install-recommends
+        build-essential cmake ninja-build pkg-config meson
+        libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+        libssl-dev
+        qt6-base-dev qt6-base-dev-tools qt6-qpa-plugins
+        libgl1-mesa-dev libx11-dev libxft-dev libfontconfig1-dev
+        libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev
+        curl zip unzip tar which file
+
+    - name: Report the toolchain
+      run: |
+        pkg-config --modversion gstreamer-1.0
+        pkg-config --modversion Qt6Widgets
+        dpkg-query -W -f='qt6-base-dev ${Version}\n' qt6-base-dev
+        cmake --version | head -1
+        g++ --version | head -1
+
+    - name: Install vcpkg
+      uses: friendlyanon/setup-vcpkg@v1
+      with:
+        committish: "${{ env.VCPKG_COMMIT }}"
+        cache-version: ubuntu2604-qtlane
+
+    - name: Configure (OB_UI=qt, developer mode)
+      run: >-
+        cmake -S . -B build-qt -G Ninja
+        -D OB_UI=qt
+        -D open-broadcast-encoder_DEVELOPER_MODE=ON
+        -D BUILD_TESTING=ON
+        -D VCPKG_MANIFEST_FEATURES=test
+        -D CMAKE_BUILD_TYPE=Release
+        -D CMAKE_TOOLCHAIN_FILE="${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+
+    - name: Build
+      run: cmake --build build-qt -j 2
+
+    - name: The Qt window opens headless
+      working-directory: build-qt
+      env: { QT_QPA_PLATFORM: offscreen }
+      run: ctest -R qt_ui_smoke --output-on-failure --no-tests=error
+
+    - name: Test (the whole suite, with the Qt lane built)
+      working-directory: build-qt
+      env: { QT_QPA_PLATFORM: offscreen }
+      run: ctest --output-on-failure --no-tests=error -j 2

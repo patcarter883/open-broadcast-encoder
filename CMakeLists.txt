@@ -138,16 +138,24 @@ set_property(TARGET open-broadcast-encoder_exe PROPERTY OUTPUT_NAME open-broadca
 set(OB_UI_LIBS ui_lib)
 if(OB_UI STREQUAL "qt")
   find_package(Qt6 REQUIRED COMPONENTS Widgets)
-  set(OB_UI_LIBS Qt6::Widgets)
   set(OB_UI_QT_DIR ${CMAKE_CURRENT_LIST_DIR}/source/ui-qt)
-  target_sources(open-broadcast-encoder_exe PRIVATE
+  # One compiled copy of the window and its factory, linked by the executable and
+  # by qt_ui_smoke: a second copy is how the smoke drifts from what ships.
+  add_library(ui_qt_lib STATIC
     ${OB_UI_QT_DIR}/qt_user_interface.cpp
+    ${OB_UI_QT_DIR}/qt_user_interface.h
     ${OB_UI_QT_DIR}/qt_ui_factory.cpp)
-  target_compile_definitions(open-broadcast-encoder_exe PRIVATE OB_UI_QT)
-  qt_add_resources(open-broadcast-encoder_exe "uiqt_theme"
-    PREFIX "/"
-    BASE ${OB_UI_QT_DIR}
-    FILES ${OB_UI_QT_DIR}/theme.qss)
+  target_compile_definitions(ui_qt_lib PRIVATE OB_UI_QT)
+  target_compile_features(ui_qt_lib PUBLIC cxx_std_20)
+  target_include_directories(ui_qt_lib PUBLIC ${CMAKE_CURRENT_LIST_DIR}/source)
+  target_link_libraries(ui_qt_lib PUBLIC Qt6::Widgets
+    PRIVATE
+      open-broadcast-encoder_lib
+      session_lib
+      commands_lib
+      status_lib
+      nlohmann_json::nlohmann_json)
+  set(OB_UI_LIBS ui_qt_lib)
 else()
   target_sources(open-broadcast-encoder_exe PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/source/ui_factory.cpp)
@@ -177,7 +185,10 @@ target_compile_features(open-broadcast-encoder_exe PRIVATE cxx_std_20)
 target_compile_definitions(open-broadcast-encoder_exe PRIVATE
   $<$<BOOL:${OBC_ENABLE_NDI}>:OBC_ENABLE_NDI>)
 
-target_link_libraries(open-broadcast-encoder_exe PRIVATE
+# Every front-end binary links this one list: qt_ui_smoke links the target, so it
+# cannot end up with a different set of libraries from the executable.
+add_library(app_link INTERFACE)
+target_link_libraries(app_link INTERFACE
   open-broadcast-encoder_lib
   stats_lib
   ndi_input_lib
@@ -205,6 +216,8 @@ target_link_libraries(open-broadcast-encoder_exe PRIVATE
   PkgConfig::gstreamer-app
   PkgConfig::gstreamer-video
   ${NDI_LIBRARIES})
+
+target_link_libraries(open-broadcast-encoder_exe PRIVATE app_link)
 
 if(WIN32)
   # OpenSSL's certificate-store loader calls the Win32 crypto API directly, so
@@ -237,16 +250,12 @@ ${CMAKE_CURRENT_LIST_DIR}/external)
 # The Qt window with no display: built only for the Qt front end, and registered
 # as a CTest there. It is the sole runtime evidence this build can produce.
 if(OB_UI STREQUAL "qt")
-  add_executable(qt_ui_smoke
-    ${OB_UI_QT_DIR}/qt_ui_smoke.cpp
-    ${OB_UI_QT_DIR}/qt_user_interface.cpp
-    ${OB_UI_QT_DIR}/qt_ui_factory.cpp)
+  add_executable(qt_ui_smoke ${OB_UI_QT_DIR}/qt_ui_smoke.cpp)
   target_compile_definitions(qt_ui_smoke PRIVATE OB_UI_QT)
   target_compile_features(qt_ui_smoke PRIVATE cxx_std_20)
   target_include_directories(qt_ui_smoke PRIVATE ${CMAKE_CURRENT_LIST_DIR}/source)
-  # The panes dispatch through the table, so the smoke needs the verbs and the
-  # canonical patch JSON that main binds.
-  target_link_libraries(qt_ui_smoke PRIVATE Qt6::Widgets session_lib commands_lib)
+  # The exe's libraries, its own translation unit, and the same theme resource.
+  target_link_libraries(qt_ui_smoke PRIVATE app_link)
   qt_add_resources(qt_ui_smoke "uiqt_theme"
     PREFIX "/"
     BASE ${OB_UI_QT_DIR}

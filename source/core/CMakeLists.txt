@@ -35,8 +35,9 @@ target_link_libraries(status_lib PUBLIC
 
 add_library(commands_lib STATIC)
 
+# PRIVATE: the archive is compiled once and linked, never recompiled into a consumer.
 target_sources(commands_lib ${warning_guard}
-  PUBLIC
+  PRIVATE
     commands.h
     commands.cpp
     api.h
@@ -50,8 +51,8 @@ target_include_directories(commands_lib PUBLIC
 
 target_compile_features(commands_lib PUBLIC cxx_std_20)
 
-# PUBLIC for the reason in source/control/CMakeLists.txt: consumers recompile
-# api.cpp and inherit the TLS define and the OpenSSL link from here.
+# PUBLIC link, not PUBLIC sources: the objects here still compile against the
+# TLS define and the OpenSSL link, and consumers inherit both.
 target_link_libraries(commands_lib PUBLIC
     nlohmann_json::nlohmann_json
     httplib_ssl
@@ -62,7 +63,7 @@ target_link_libraries(commands_lib PUBLIC
 # The session's config surface, pinned without a pipeline or a thread.
 add_library(session_lib STATIC)
 target_sources(session_lib ${warning_guard}
-  PUBLIC
+  PRIVATE
     session.h
     session_host.h
     session_probe.h
@@ -74,8 +75,8 @@ target_include_directories(session_lib PUBLIC
     ${CMAKE_SOURCE_DIR}/source
 )
 target_compile_features(session_lib PUBLIC cxx_std_20)
-# PUBLIC for the reason in source/control/CMakeLists.txt: config_patch_json.cpp
-# is listed PUBLIC, so every consumer recompiles it and needs nlohmann itself.
+# PUBLIC link for the reason above: config_patch_json.cpp needs nlohmann and
+# session.cpp needs the core types, and consumers need the same include paths.
 target_link_libraries(session_lib PUBLIC
     open-broadcast-encoder_lib
     commands_lib
