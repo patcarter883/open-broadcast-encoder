@@ -24,7 +24,12 @@ include(cmake/variables.cmake)
 
 # The front end: `fltk` is the shipped console and the default, `qt` is the
 # migration target and links Qt6::Widgets instead of the FLTK external.
-option(OB_UI "UI toolkit" "fltk")
+set(OB_UI "fltk" CACHE STRING "UI toolkit: fltk (default) or qt")
+
+# An old cache entry held the option's OFF; read it as the default, not an error.
+if(OB_UI STREQUAL "OFF" OR NOT OB_UI)
+  set(OB_UI "fltk" CACHE STRING "UI toolkit: fltk (default) or qt" FORCE)
+endif()
 
 if(NOT OB_UI STREQUAL "fltk" AND NOT OB_UI STREQUAL "qt")
   message(FATAL_ERROR "OB_UI is '${OB_UI}': choose fltk or qt.")
@@ -238,7 +243,9 @@ if(OB_UI STREQUAL "qt")
   target_compile_definitions(qt_ui_smoke PRIVATE OB_UI_QT)
   target_compile_features(qt_ui_smoke PRIVATE cxx_std_20)
   target_include_directories(qt_ui_smoke PRIVATE ${CMAKE_CURRENT_LIST_DIR}/source)
-  target_link_libraries(qt_ui_smoke PRIVATE Qt6::Widgets)
+  # The panes dispatch through the table, so the smoke needs the verbs and the
+  # canonical patch JSON that main binds.
+  target_link_libraries(qt_ui_smoke PRIVATE Qt6::Widgets session_lib commands_lib)
   qt_add_resources(qt_ui_smoke "uiqt_theme"
     PREFIX "/"
     BASE ${OB_UI_QT_DIR}
