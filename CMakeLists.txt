@@ -201,9 +201,9 @@ target_link_libraries(open-broadcast-encoder_exe PRIVATE app_link)
 
 if(WIN32)
   # OpenSSL's certificate-store loader calls the Win32 crypto API directly, so
-  # the executable needs crypt32; GetAdaptersAddresses lives in iphlpapi. MinGW
-  # pulls in neither implicitly.
-  target_link_libraries(open-broadcast-encoder_exe PRIVATE crypt32 ws2_32 iphlpapi)
+  # every binary that links the record needs crypt32; GetAdaptersAddresses lives
+  # in iphlpapi. MinGW pulls in neither implicitly, and the smoke needs them too.
+  target_link_libraries(app_link INTERFACE crypt32 ws2_32 iphlpapi)
 endif()
 
 
