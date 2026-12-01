@@ -208,6 +208,12 @@ jobs:
             cp -a /usr/lib/lib${lib}.so* AppDir/usr/lib/ 2>/dev/null || true
           done
           cp -a /usr/lib/gstreamer-1.0/. AppDir/usr/lib/gstreamer-1.0/
+          # linuxdeploy's excludelist assumes a desktop has harfbuzz; a minimal
+          # image does not, and Qt6Gui links it directly, so the bundle dies at
+          # start with "libharfbuzz.so.0: cannot open shared object file".
+          for lib in harfbuzz graphite2; do
+            cp -a /usr/lib/lib${lib}.so* AppDir/usr/lib/ 2>/dev/null || true
+          done
           # AppRun is OURS, and it must be a real file. linuxdeploy writes
           # AppRun as a symlink to the payload binary, so patching "AppRun"
           # rewrites the executable itself — that is how an AppImage is shipped
@@ -247,6 +253,21 @@ jobs:
           out="$(./"${APPIMAGE_NAME}" --version)"
           echo "${out}"
           printf '%s\n' "${out}" | grep -Eq '^open-broadcast-encoder [0-9]'
+          # --version runs in a container that has every library, so it cannot
+          # see a missing one. Assert instead that anything the payload links
+          # and linuxdeploy chose not to bundle is actually in the AppDir.
+          missing="$(ldd AppDir/usr/bin/open-broadcast-encoder \
+            | awk '/=> \/usr\/lib/{print $1}' | sort -u)"
+          for lib in ${missing}; do
+            if [ -f "AppDir/usr/lib/${lib}" ]; then continue; fi
+            case "${lib}" in
+              # The documented desktop baseline (see package-linux.sh's header).
+              libGL*|libOpenGL*|libEGL*|libdrm*|libX11*|libxcb*|libwayland*| \
+              libgstreamer*|libgst*|libglib*|libgio*|libgobject*| \
+              libz.so*|libssl*|libcrypto*|libstdc++*|libgcc*|libc.so*|libm.so*|libdl*|libpthread*) ;;
+              *) echo "linked but not bundled: ${lib}"; exit 1 ;;
+            esac
+          done
 
       - name: Compute SHA-256 checksum
         run: |
