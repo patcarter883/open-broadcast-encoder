@@ -34,3 +34,15 @@
 - Remaining production gap (shape 4 = "no gate"): no operator-facing preflight
   / self-test CLI in the encoder. Sync-across-units (L9) needs a hand clap/flash
   on the actual cameras — not derivable from code.
+
+## RIST chain E2E (test/source/rist_chain_e2e_test.cpp)
+- Full send chain on loopback in one test: real `encode` (testsrc, software H.264)
+  -> production `transport` sender (setup_rist_sender + send_buffer, same calls
+  run_loop makes) -> real `RISTNetReceiver` (Advanced profile, unconditional
+  validateConnectionCallback) -> GstDiscoverer on delivered bytes. Asserts H.264
+  High (4:2:0)+AAC survive the wire and encoder reaches `streaming`.
+- Tagged [chain][live][integration]; needs transport_lib + encode_lib +
+  open-broadcast-encoder_lib + gstreamer-pbutils. ~0.3s, ~250KB delivered.
+- IMPORTANT: run_loop promotes starting->streaming on the first SENDBUF, not on
+  pull. A test that pulls+sends must do that promotion itself or state stays
+  `starting` (assert fails 1==2). Same contract basic_function_test mirrors.
