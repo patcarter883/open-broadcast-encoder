@@ -118,6 +118,25 @@ target_compile_features(rist_chain_e2e_test PRIVATE cxx_std_20)
 
 catch_discover_tests(rist_chain_e2e_test)
 
+# The HOSTED/bridged send path: a bridged start ignores configured uplinks and
+# sends one CLEAR leg to the bridge, and the media still arrives valid. Modelled
+# with a clear loopback RIST receiver as the bridge ingest. ENV-GUARDED: it
+# SKIPs unless OBC_HOSTED_E2E=1, so it never runs as a side effect of the suite.
+add_executable(rist_hosted_chain_e2e_test source/rist_hosted_chain_e2e_test.cpp)
+target_link_libraries(
+    rist_hosted_chain_e2e_test PRIVATE
+    encode_lib
+    transport_lib
+    open-broadcast-encoder_lib
+    PkgConfig::gstreamer
+    PkgConfig::gstreamer-app
+    PkgConfig::gstreamer-pbutils
+    Catch2::Catch2WithMain
+)
+target_compile_features(rist_hosted_chain_e2e_test PRIVATE cxx_std_20)
+
+catch_discover_tests(rist_hosted_chain_e2e_test)
+
 # The transcode target's derivation: header-only by design, so the numbers a
 # hosted start body may carry are pinned without a portal or a WAN.
 add_executable(transcode_rate_test source/transcode_rate_test.cpp)
