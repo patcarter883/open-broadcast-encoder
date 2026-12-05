@@ -23,6 +23,7 @@
 #include <gst/net/gstnetclientclock.h>
 
 #include "encode/appsrc_policy.h"
+#include "encode/clock_trust.h"
 #include "encode/raw_format.h"
 #include "encode/raw_local.h"
 #include "encode/ts_mux.h"
@@ -33,11 +34,9 @@ using std::string;
 namespace
 {
 // How far the net time provider may sit from this host's REALTIME before it is
-// treated as the wrong timeline rather than a small correction. Generous on
-// purpose: it is there to catch a provider an hour or a day out, not to fight a
-// legitimate sub-second offset on a LAN that is not itself PTP-disciplined.
-constexpr std::int64_t kMaxClockSkewNs =
-    static_cast<std::int64_t>(60) * 1000 * 1000 * 1000;
+// treated as the wrong timeline (live L8). The number and the decision live in
+// encode/clock_trust.h so they are pinned without a pipeline; this is only the
+// name the comments below already used.
 
 // The clock every pipeline that puts timestamps on the wire must run on.
 //
@@ -130,10 +129,8 @@ auto sync_clock(const std::function<void(const std::string&)>& log) -> GstClock*
             const GstClockTime net_now = gst_clock_get_time(netclock);
             const GstClockTime real_now = gst_clock_get_time(realtime);
             gst_object_unref(realtime);
-            const auto skew_ns = net_now > real_now
-                ? static_cast<std::int64_t>(net_now - real_now)
-                : -static_cast<std::int64_t>(real_now - net_now);
-            if (std::llabs(skew_ns) > kMaxClockSkewNs) {
+            const auto skew_ns = clock_trust::skew_ns(net_now, real_now);
+            if (!clock_trust::accept_net_clock(net_now, real_now)) {
               log(std::format(
                   "Clock: net time provider {}:{} locked but is {:.3f}s from "
                   "this host's REALTIME - refusing it and falling back to "

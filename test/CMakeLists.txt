@@ -71,6 +71,16 @@ target_link_libraries(appsrc_policy_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(appsrc_policy_test)
 
+# The L8 net-clock trust guard: a provider that locks is only trusted if it is
+# close to this host's REALTIME. Header-only and free of GStreamer types, so the
+# boundary and the wrong-timeline case are pinned without a pipeline or a router.
+add_executable(clock_trust_test source/clock_trust_test.cpp)
+target_include_directories(clock_trust_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(clock_trust_test PRIVATE cxx_std_20)
+target_link_libraries(clock_trust_test PRIVATE Catch2::Catch2WithMain)
+
+catch_discover_tests(clock_trust_test)
+
 # The transcode target's derivation: header-only by design, so the numbers a
 # hosted start body may carry are pinned without a portal or a WAN.
 add_executable(transcode_rate_test source/transcode_rate_test.cpp)
