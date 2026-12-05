@@ -46,3 +46,26 @@
 - IMPORTANT: run_loop promotes starting->streaming on the first SENDBUF, not on
   pull. A test that pulls+sends must do that promotion itself or state stays
   `starting` (assert fails 1==2). Same contract basic_function_test mirrors.
+
+## Hosted/bridged send path (rist_hosted_chain_e2e_test.cpp)
+- Hosted sessions are BRIDGED: main calls setup_rist_sender(cfg, single_leg=true).
+  wanted_uplinks(configured,true) -> empty -> one default-route leg -> url points
+  at the bridge LAN ingest. LAN hop is CLEAR by design (psk armed only when
+  !is_bridged; bridge owns the WAN encryption). Modelled with a CLEAR loopback
+  RIST receiver as the bridge ingest. Test is ENV-GUARDED: SKIP unless
+  OBC_HOSTED_E2E=1 (deliberately not run yet, per user).
+- Existing uplink_test #278 only checks the pure wanted_uplinks() helper; the new
+  [hosted][transport] case drives real setup_rist_sender (bogus leg ignored when
+  bridged, refused when direct).
+
+## OPEN FINDING — session PSK is never armed in the Qt build (verify on rig)
+- qt_user_interface::set_session_psk is an EMPTY stub (qt_user_interface.cpp
+  ~1865) and output_config_ptr->psk is never assigned anywhere in the Qt build
+  (grep: only backplane parse sets hosted_session.psk). So a DIRECT hosted
+  session's key from the allocation never reaches transport (which only keys when
+  output_cfg.psk non-empty). net effect: direct hosted ingest goes out CLEAR.
+- The real arming exists only on the old FLTK UI branches fix/reattach-direct-psk
+  and feat/launch-psk (source/ui/ui.cpp set_session_psk writes output_config_ptr
+  ->psk). The Qt port dropped that body while leaving the call sites.
+- URGENT for statewide event IF the transport is DIRECT. If bridged (clear LAN
+  hop) it is NOT a problem. Confirm whether next week's event is bridged or direct.
