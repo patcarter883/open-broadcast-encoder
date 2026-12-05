@@ -496,6 +496,26 @@ target_link_libraries(
 
 catch_discover_tests(raw_local_control_test)
 
+# The wire-timestamp guard: a rewind or an OBS output restart that resets the
+# epoch is absorbed by the monotonic clamp, and must be counted and named rather
+# than silently compressing the outgoing timeline (live L4/L5).
+add_executable(raw_local_tsguard_test
+    source/raw_local_tsguard_test.cpp
+    ${CMAKE_SOURCE_DIR}/source/encode/raw_local.cpp
+    ${CMAKE_SOURCE_DIR}/source/encode/raw_control.cpp
+    ${CMAKE_SOURCE_DIR}/source/encode/raw_format.cpp
+)
+target_include_directories(raw_local_tsguard_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(raw_local_tsguard_test PRIVATE cxx_std_20)
+target_link_libraries(
+    raw_local_tsguard_test PRIVATE
+    PkgConfig::gstreamer
+    PkgConfig::gstreamer-app
+    Catch2::Catch2WithMain
+)
+
+catch_discover_tests(raw_local_tsguard_test)
+
 # A leg disappearing mid-stream, measured on the sending side. Skipped unless
 # armed from the environment, because the operator takes the interface down from
 # another shell (see the file header).
