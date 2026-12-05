@@ -97,8 +97,17 @@ constexpr std::string_view kEncoderTemplates[kEncoderCount][kCodecCount] = {
     // encoder::software
     {
         // codec::h264
+        //
+        // profile=high is load-bearing, not stylistic. x264's default profile
+        // is high-4:4:4, and the raw testsrc/videoconvert path negotiates 4:4:4
+        // chroma, so the unconstrained encoder emits an H.264 High 4:4:4 stream
+        // that many RTMP/RTMPS ingest points and hardware decoders refuse
+        // outright. The profile is a caps field, not an x264enc property, so it
+        // is pinned after the encoder exactly as the AMD path pins it (4:2:0),
+        // and the software fallback is carried by the same destinations.
         "x264enc name=videncoder bitrate={} "
-        "speed-preset=fast tune=zerolatency ! h264parse config-interval=1 ",
+        "speed-preset=fast tune=zerolatency ! video/x-h264,profile=high ! "
+        "h264parse config-interval=1 ",
         // codec::h265
         "x265enc name=videncoder bitrate={} "
         "speed-preset=fast tune=zerolatency ! h265parse config-interval=1 ",

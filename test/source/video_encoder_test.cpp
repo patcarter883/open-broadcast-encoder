@@ -74,6 +74,20 @@ TEST_CASE("every AV1 fragment pins the mezzanine profile", "[video_encoder]")
   }
 }
 
+TEST_CASE("the software H.264 fragment pins profile high (4:2:0)",
+          "[video_encoder]")
+{
+  // x264's default profile is high-4:4:4, and nothing upstream constrains the
+  // chroma to 4:2:0, so without the pin the software fallback emits a stream
+  // many RTMP ingest points and hardware decoders refuse. The hardware paths
+  // pin profile=high; this asserts the software path matches them.
+  const std::string fragment = video_encoder_fragment(encoder::software,
+                                                      codec::h264, 6000);
+  CHECK(fragment.find("profile=high") != std::string::npos);
+  CHECK(fragment.find("profile=high-4:4:4") == std::string::npos);
+  CHECK(fragment.find("profile=high-4:2:2") == std::string::npos);
+}
+
 TEST_CASE("the profile pin is AV1-only", "[video_encoder]")
 {
   for (const encoder enc : all_encoders()) {

@@ -71,6 +71,89 @@ target_link_libraries(appsrc_policy_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(appsrc_policy_test)
 
+# The L8 net-clock trust guard: a provider that locks is only trusted if it is
+# close to this host's REALTIME. Header-only and free of GStreamer types, so the
+# boundary and the wrong-timeline case are pinned without a pipeline or a router.
+add_executable(clock_trust_test source/clock_trust_test.cpp)
+target_include_directories(clock_trust_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(clock_trust_test PRIVATE cxx_std_20)
+target_link_libraries(clock_trust_test PRIVATE Catch2::Catch2WithMain)
+
+catch_discover_tests(clock_trust_test)
+
+# Basic function, end to end: the real encode class on the Test Source input,
+# no router bridge and no RIST sender. This is the operator's "does it encode at
+# all" test, so it links encode_lib and asserts the pulled buffers are valid
+# MPEG-TS carrying H.264 + AAC -- not a helper unit, the actual stitch.
+add_executable(basic_function_test source/basic_function_test.cpp)
+target_link_libraries(
+    basic_function_test PRIVATE
+    encode_lib
+    PkgConfig::gstreamer
+    PkgConfig::gstreamer-app
+    PkgConfig::gstreamer-pbutils
+    Catch2::Catch2WithMain
+)
+target_compile_features(basic_function_test PRIVATE cxx_std_20)
+
+catch_discover_tests(basic_function_test)
+
+# Chain, end to end: the real encode class on Test Source -> the production RIST
+# sender -> a real libRIST receiver on loopback -> demux/discover the delivered
+# bytes. basic_function_test stops at the appsink and rist_psk_test stops at the
+# payload; this proves the seam between them. Tagged [live]: it binds a UDP
+# socket and runs real libRIST, so it is excluded from the fast sweep.
+add_executable(rist_chain_e2e_test source/rist_chain_e2e_test.cpp)
+target_link_libraries(
+    rist_chain_e2e_test PRIVATE
+    encode_lib
+    transport_lib
+    open-broadcast-encoder_lib
+    PkgConfig::gstreamer
+    PkgConfig::gstreamer-app
+    PkgConfig::gstreamer-pbutils
+    Catch2::Catch2WithMain
+)
+target_compile_features(rist_chain_e2e_test PRIVATE cxx_std_20)
+
+catch_discover_tests(rist_chain_e2e_test)
+
+# The HOSTED/bridged send path: a bridged start ignores configured uplinks and
+# sends one CLEAR leg to the bridge, and the media still arrives valid. Modelled
+# with a clear loopback RIST receiver as the bridge ingest. ENV-GUARDED: it
+# SKIPs unless OBC_HOSTED_E2E=1, so it never runs as a side effect of the suite.
+add_executable(rist_hosted_chain_e2e_test source/rist_hosted_chain_e2e_test.cpp)
+target_link_libraries(
+    rist_hosted_chain_e2e_test PRIVATE
+    encode_lib
+    transport_lib
+    open-broadcast-encoder_lib
+    PkgConfig::gstreamer
+    PkgConfig::gstreamer-app
+    PkgConfig::gstreamer-pbutils
+    Catch2::Catch2WithMain
+)
+target_compile_features(rist_hosted_chain_e2e_test PRIVATE cxx_std_20)
+
+catch_discover_tests(rist_hosted_chain_e2e_test)
+
+# The raw_local (OBS PGM) ingest at the event's 60 fps: the one rate the
+# 1080p30 Test Source never exercises, and push_mode::backpressure ends the
+# stream rather than thinning it, so a shortfall here is silent frame loss.
+add_executable(raw_local_60fps_test source/raw_local_60fps_test.cpp)
+target_include_directories(raw_local_60fps_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(raw_local_60fps_test PRIVATE cxx_std_20)
+target_link_libraries(
+    raw_local_60fps_test PRIVATE
+    encode_lib
+    open-broadcast-encoder_lib
+    PkgConfig::gstreamer
+    PkgConfig::gstreamer-app
+    Catch2::Catch2WithMain
+)
+
+catch_discover_tests(raw_local_60fps_test)
+
 # The transcode target's derivation: header-only by design, so the numbers a
 # hosted start body may carry are pinned without a portal or a WAN.
 add_executable(transcode_rate_test source/transcode_rate_test.cpp)
@@ -495,6 +578,29 @@ target_link_libraries(
 )
 
 catch_discover_tests(raw_local_control_test)
+
+# The wire-timestamp guard and the video-stall detector: a rewind or an OBS
+# output restart that resets the epoch is absorbed by the monotonic clamp and
+# must be counted and named rather than silently compressing the outgoing
+# timeline (live L4/L5); and a video pad that goes silent while audio continues
+# must be reported, because mpegtsmux keeps emitting audio-only and no one
+# downstream sees the picture has stopped (live L10).
+add_executable(raw_local_tsguard_test
+    source/raw_local_tsguard_test.cpp
+    ${CMAKE_SOURCE_DIR}/source/encode/raw_local.cpp
+    ${CMAKE_SOURCE_DIR}/source/encode/raw_control.cpp
+    ${CMAKE_SOURCE_DIR}/source/encode/raw_format.cpp
+)
+target_include_directories(raw_local_tsguard_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(raw_local_tsguard_test PRIVATE cxx_std_20)
+target_link_libraries(
+    raw_local_tsguard_test PRIVATE
+    PkgConfig::gstreamer
+    PkgConfig::gstreamer-app
+    Catch2::Catch2WithMain
+)
+
+catch_discover_tests(raw_local_tsguard_test)
 
 # A leg disappearing mid-stream, measured on the sending side. Skipped unless
 # armed from the environment, because the operator takes the interface down from

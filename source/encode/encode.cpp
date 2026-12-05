@@ -23,6 +23,7 @@
 #include <gst/net/gstnetclientclock.h>
 
 #include "encode/appsrc_policy.h"
+#include "encode/clock_trust.h"
 #include "encode/raw_format.h"
 #include "encode/raw_local.h"
 #include "encode/ts_mux.h"
@@ -32,6 +33,11 @@ using std::string;
 
 namespace
 {
+// How far the net time provider may sit from this host's REALTIME before it is
+// treated as the wrong timeline (live L8). The number and the decision live in
+// encode/clock_trust.h so they are pinned without a pipeline; this is only the
+// name the comments below already used.
+
 // The clock every pipeline that puts timestamps on the wire must run on.
 //
 // The video LAN has ONE time authority: the video router runs a GstNetTime
@@ -112,13 +118,39 @@ auto sync_clock(const std::function<void(const std::string&)>& log) -> GstClock*
                             host,
                             port));
           } else if (gst_clock_wait_for_sync(netclock, 5 * GST_SECOND)) {
-            log(std::format(
-                "Clock: locked to net time provider {}:{} - every PTS is an "
-                "absolute instant on the LAN timeline.\n",
-                host,
-                port));
-            cached = netclock;
-            return;
+            // Locking is not the same as being right: a provider serving a
+            // wildly wrong time locks happily, and every PTS would then be a
+            // confident lie. Bound the offset against REALTIME and refuse a
+            // clock that is clearly not this LAN's timeline (live L8: an
+            // assumption of discipline is not an assertion of it).
+            GstClock* realtime = gst_system_clock_obtain();
+            g_object_set(realtime, "clock-type", GST_CLOCK_TYPE_REALTIME,
+                         nullptr);
+            const GstClockTime net_now = gst_clock_get_time(netclock);
+            const GstClockTime real_now = gst_clock_get_time(realtime);
+            gst_object_unref(realtime);
+            const auto skew_ns = clock_trust::skew_ns(net_now, real_now);
+            if (!clock_trust::accept_net_clock(net_now, real_now)) {
+              log(std::format(
+                  "Clock: net time provider {}:{} locked but is {:.3f}s from "
+                  "this host's REALTIME - refusing it and falling back to "
+                  "CLOCK_REALTIME. Cross-machine alignment cannot be trusted "
+                  "until this is resolved.\n",
+                  host,
+                  port,
+                  static_cast<double>(skew_ns) / static_cast<double>(GST_SECOND)));
+              gst_object_unref(netclock);
+            } else {
+              log(std::format(
+                  "Clock: locked to net time provider {}:{} (offset {:+.3f}s vs "
+                  "REALTIME) - every PTS is an absolute instant on the LAN "
+                  "timeline.\n",
+                  host,
+                  port,
+                  static_cast<double>(skew_ns) / static_cast<double>(GST_SECOND)));
+              cached = netclock;
+              return;
+            }
           } else {
             log(
                 std::format("Clock: no answer from net time provider {}:{} "

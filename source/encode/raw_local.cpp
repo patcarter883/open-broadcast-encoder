@@ -27,6 +27,18 @@ constexpr std::uint32_t kKindVideo = 0u;
 constexpr std::uint32_t kKindAudio = 1u;
 constexpr std::uint32_t kAudioF32Planar = 1u;
 
+// A wire-timestamp rewind larger than this is not the odd out-of-order packet
+// the clamp is meant for; it is a source rewind or an OBS output restart that
+// reset the epoch. Naming that class separately is what makes the cumulative
+// drift it causes visible instead of silent (live L5).
+constexpr std::uint64_t kEpochResetNs = GST_SECOND;
+
+// How long the picture may be silent, while audio still arrives, before it is
+// called a stall. Chosen under a second so the operator sees it during the
+// event, above a single dropped frame at any sane rate so an ordinary hitch
+// does not trip it.
+constexpr auto kVideoStallThreshold = std::chrono::milliseconds(750);
+
 constexpr std::size_t kMaxPlanes = 3;
 
 #pragma pack(push, 1)
@@ -455,6 +467,34 @@ auto raw_local_input::read_and_push(obc_socket::handle fd) -> bool
       : gst_util_uint64_scale(GST_SECOND, fh.units, this->audio_rate);
   GST_BUFFER_DURATION(buf) = duration;
 
+  // Watch the WIRE timestamp for the two shapes that reach here silently: a
+  // source handing back a rewind (any scene source, not just the JXS one), and
+  // an OBS output restart that resets the timestamp epoch. The monotonic clamp
+  // below absorbs both -- and in doing so quietly compresses the outgoing
+  // timeline against real time if the epoch moved, which over a two-hour
+  // stream is cumulative drift. Counting it here is what turns that from an
+  // invisible clamp into a reported condition (recorder D2/D5, live L4/L5).
+  if (this->wire_ts_set) {
+    if (fh.timestamp < this->last_wire_timestamp) {
+      this->ts_rewinds++;
+      if (fh.timestamp + kEpochResetNs < this->last_wire_timestamp) {
+        this->ts_epochs++;
+        log(std::format(
+            "[raw] wire timestamp jumped back {:.3f}s on {} -- source rewind "
+            "or OBS output restart; re-basing would be needed to keep real time "
+            "(epoch resets: {})\n",
+            static_cast<double>(this->last_wire_timestamp - fh.timestamp)
+                / static_cast<double>(GST_SECOND),
+            is_video ? "video" : "audio",
+            this->ts_epochs));
+      }
+    }
+    this->last_wire_timestamp = fh.timestamp;
+  } else {
+    this->wire_ts_set = true;
+    this->last_wire_timestamp = fh.timestamp;
+  }
+
   // Advance monotonically, one timeline per stream. A wire timestamp behind the
   // running one keeps the previous step instead of repeating it: mpegtsmux
   // discards buffers whose DTS does not advance, which starves the mux on the
@@ -464,6 +504,7 @@ auto raw_local_input::read_and_push(obc_socket::handle fd) -> bool
   bool& seen = is_video ? this->video_pts_set : this->audio_pts_set;
   if (seen && pts <= last) {
     pts = last + duration;
+    this->ts_clamped++;
   }
   last = pts;
   seen = true;
@@ -490,6 +531,36 @@ auto raw_local_input::read_and_push(obc_socket::handle fd) -> bool
     }
   }
 
+  // Video-stall detection (live L10): the mux will keep emitting audio-only if
+  // the picture stops, so far downstream no one sees the picture has gone. It
+  // is visible here as audio still arriving while no video frame has for
+  // kVideoStallThreshold. Report the transition (once) and the return, rather
+  // than every frame, so the operator gets one clear line per stall.
+  const auto now_frame = std::chrono::steady_clock::now();
+  if (is_video) {
+    this->last_video_frame = now_frame;
+    this->video_seen = true;
+    if (this->stall_reported) {
+      this->stall_reported = false;
+      this->status("video restored");
+      log("[raw] video frames are arriving again\n");
+    }
+  } else if (this->video_seen && !this->stall_reported &&
+             now_frame - this->last_video_frame >= kVideoStallThreshold) {
+    this->stall_reported = true;
+    this->last_stall_report = now_frame;
+    const auto stalled_for = std::chrono::duration_cast<std::chrono::milliseconds>(
+        now_frame - this->last_video_frame);
+    this->status(std::format(
+        "VIDEO STALLED - no picture for {:.1f}s while audio continues",
+        static_cast<double>(stalled_for.count()) / 1000.0));
+    log(std::format(
+        "[raw] video stalled: no video frame for {:.1f}s while audio is still "
+        "arriving; mpegtsmux keeps emitting audio-only, so the picture is "
+        "frozen on the receiver with no fault downstream\n",
+        static_cast<double>(stalled_for.count()) / 1000.0));
+  }
+
   const std::uint64_t total = this->video_frames + this->audio_chunks;
   if (total % 600 == 0) {
     this->status(std::format("OBS connected - {} video frames, {} audio chunks",
@@ -498,6 +569,30 @@ auto raw_local_input::read_and_push(obc_socket::handle fd) -> bool
     log(std::format("[raw] {} video frames, {} audio chunks ingesting\n",
                     this->video_frames,
                     this->audio_chunks));
+  }
+
+  // A timestamp fault that is only counted is still invisible; name it the
+  // moment it happens, rate-limited so a permanently re-basing source costs one
+  // line a second rather than one per frame (live L4). Clamps are expected in
+  // normal operation (audio starting before the first video frame) and are not
+  // logged; the rewinds and epoch resets are the ones worth an operator's eye.
+  if (this->ts_rewinds != this->ts_rewinds_reported) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - this->last_ts_report >= std::chrono::seconds(1)) {
+      this->last_ts_report = now;
+      this->ts_rewinds_reported = this->ts_rewinds;
+      this->status(std::format(
+          "OBS connected - {} ts rewinds, {} epoch resets, {} clamped",
+          this->ts_rewinds,
+          this->ts_epochs,
+          this->ts_clamped));
+      log(std::format(
+          "[raw] timestamp guard: {} rewind(s), {} epoch reset(s), {} clamped "
+          "so far\n",
+          this->ts_rewinds,
+          this->ts_epochs,
+          this->ts_clamped));
+    }
   }
   return true;
 }

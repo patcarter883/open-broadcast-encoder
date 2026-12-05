@@ -153,4 +153,31 @@ private:
   std::uint64_t last_audio_pts {0};
   bool video_pts_set {false};
   bool audio_pts_set {false};
+
+  // The WIRE timestamp (before re-basing), watched separately from the emitted
+  // PTS: a rewind or an OBS output restart resets the epoch, and the outgoing
+  // clamp hides it. Counted so the condition is reported rather than absorbed
+  // (live L4/L5). Read on the reader thread, reported on the status line.
+  std::uint64_t last_wire_timestamp {0};
+  bool wire_ts_set {false};
+  std::uint64_t ts_rewinds {0};
+  std::uint64_t ts_epochs {0};
+  std::uint64_t ts_clamped {0};
+  // Rate-limit for the timestamp report: the value last written to the status
+  // line and when, so a re-basing source costs one line a second, not one per
+  // frame.
+  std::uint64_t ts_rewinds_reported {0};
+  std::chrono::steady_clock::time_point last_ts_report {};
+
+  // Video-stall detection (live L10). mpegtsmux does NOT error when the video
+  // pad goes silent: it keeps emitting audio-only, and the receiver shows a
+  // frozen picture with sound and no fault anywhere. Measured on this box's
+  // mpegtsmux: with the video branch closed the mux kept writing ~65 kB/3 s of
+  // audio. So "audio arriving, video silent" is the one place worth watching,
+  // and it has to be watched here, because after the mux nothing says the
+  // picture stopped.
+  std::chrono::steady_clock::time_point last_video_frame {};
+  std::chrono::steady_clock::time_point last_stall_report {};
+  bool video_seen {false};
+  bool stall_reported {false};
 };
