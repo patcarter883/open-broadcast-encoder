@@ -79,6 +79,10 @@ find_package(PkgConfig REQUIRED)
     pkg_search_module(gstreamer-rtp REQUIRED IMPORTED_TARGET gstreamer-rtp-1.0>=1.28)
     pkg_search_module(gstreamer-app REQUIRED IMPORTED_TARGET gstreamer-app-1.0>=1.28)
     pkg_search_module(gstreamer-video REQUIRED IMPORTED_TARGET gstreamer-video-1.0>=1.28)
+    # GstDiscoverer (gst/pbutils) reports the negotiated H.264 profile/chroma the
+    # way a destination's ingest does; the basic-function test uses it to assert
+    # a 4:2:0 picture rather than trusting the encoder's intent.
+    pkg_search_module(gstreamer-pbutils REQUIRED IMPORTED_TARGET gstreamer-pbutils-1.0>=1.28)
 
 # cmake's FindPkgConfig doesn't always propagate -L dirs from the pkg-config
 # wrapper into INTERFACE_LINK_DIRECTORIES when cross-compiling.  Add them

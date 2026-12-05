@@ -81,6 +81,23 @@ target_link_libraries(clock_trust_test PRIVATE Catch2::Catch2WithMain)
 
 catch_discover_tests(clock_trust_test)
 
+# Basic function, end to end: the real encode class on the Test Source input,
+# no router bridge and no RIST sender. This is the operator's "does it encode at
+# all" test, so it links encode_lib and asserts the pulled buffers are valid
+# MPEG-TS carrying H.264 + AAC -- not a helper unit, the actual stitch.
+add_executable(basic_function_test source/basic_function_test.cpp)
+target_link_libraries(
+    basic_function_test PRIVATE
+    encode_lib
+    PkgConfig::gstreamer
+    PkgConfig::gstreamer-app
+    PkgConfig::gstreamer-pbutils
+    Catch2::Catch2WithMain
+)
+target_compile_features(basic_function_test PRIVATE cxx_std_20)
+
+catch_discover_tests(basic_function_test)
+
 # The transcode target's derivation: header-only by design, so the numbers a
 # hosted start body may carry are pinned without a portal or a WAN.
 add_executable(transcode_rate_test source/transcode_rate_test.cpp)
