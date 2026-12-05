@@ -137,6 +137,23 @@ target_compile_features(rist_hosted_chain_e2e_test PRIVATE cxx_std_20)
 
 catch_discover_tests(rist_hosted_chain_e2e_test)
 
+# The raw_local (OBS PGM) ingest at the event's 60 fps: the one rate the
+# 1080p30 Test Source never exercises, and push_mode::backpressure ends the
+# stream rather than thinning it, so a shortfall here is silent frame loss.
+add_executable(raw_local_60fps_test source/raw_local_60fps_test.cpp)
+target_include_directories(raw_local_60fps_test PRIVATE ${CMAKE_SOURCE_DIR}/source)
+target_compile_features(raw_local_60fps_test PRIVATE cxx_std_20)
+target_link_libraries(
+    raw_local_60fps_test PRIVATE
+    encode_lib
+    open-broadcast-encoder_lib
+    PkgConfig::gstreamer
+    PkgConfig::gstreamer-app
+    Catch2::Catch2WithMain
+)
+
+catch_discover_tests(raw_local_60fps_test)
+
 # The transcode target's derivation: header-only by design, so the numbers a
 # hosted start body may carry are pinned without a portal or a WAN.
 add_executable(transcode_rate_test source/transcode_rate_test.cpp)

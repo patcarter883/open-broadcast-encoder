@@ -171,6 +171,13 @@ TEST_CASE("the transcode gop follows the ingest rate, not the portal's guess",
       control_client::prepare_hosted_body(portal, codec::h265, out, err, 25));
   REQUIRE(json::parse(out)["outputs"][1]["transcode"]["gop"] == 50);
 
+  // 60 fps -- the state-wide event's rate: two seconds is 120 frames. The
+  // portal states 120 as its 60 fps assumption, so this only holds if the
+  // "restate at the real rate" path is a no-op at 60 rather than doubling it.
+  REQUIRE(
+      control_client::prepare_hosted_body(portal, codec::h265, out, err, 60));
+  REQUIRE(json::parse(out)["outputs"][1]["transcode"]["gop"] == 120);
+
   // Rate not known yet: the portal's value stands rather than being guessed at.
   REQUIRE(control_client::prepare_hosted_body(portal, codec::h265, out, err));
   REQUIRE(json::parse(out)["outputs"][1]["transcode"]["gop"] == 120);

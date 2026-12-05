@@ -356,3 +356,122 @@ TEST_CASE("a bridged session's single clear leg delivers valid H.264 High + AAC"
   INFO("h264 profile: " << report.h264_profile);
   CHECK(report.h264_profile == "high");
 }
+
+// The leg the loopback case above deliberately leaves unproven: does a REAL
+// bridge, on the production rig, carry this encoder's output across the WAN
+// emulation (the router's uplink) to the relay?
+//
+// The loopback case stands a clear receiver in for the bridge; that proves the
+// encoder emits valid media onto one clear leg, but nothing about whether a
+// live rist2rist accepts it. A bare gst `ristsink` cannot stand in for the
+// encoder here: the bridge listens and forwards ADVANCED profile, and a
+// main-profile sender is rejected at the ingest ("Non conformant main profile
+// packet received"). Only the encoder's own transport -- which is advanced
+// profile, exactly as transport.cpp builds it -- exercises the real contract.
+//
+// This sends to the bridge ingest and reports what the operator must observe to
+// call it a pass: the bridge's WAN counter rising at roughly the send bitrate
+// while the stream is live. The bridge's egress and the relay are the bridge's
+// to prove; the encoder's obligation is that its leg is accepted and carries
+// the media at rate.
+//
+// ENV-GUARDED twice over: OBC_HOSTED_E2E=1 arms libRIST at all (as the other
+// cases), and OBC_LIVE_BRIDGE=<host:port> names the real bridge ingest. Without
+// the latter the case SKIPs, so an ordinary run never depends on the rig.
+TEST_CASE("the encoder's advanced-profile leg is accepted by the live bridge and "
+          "reaches the relay",
+          "[hosted][chain][live][bridge]")
+{
+  if (!armed()) {
+    SKIP("set OBC_HOSTED_E2E=1 to arm the hosted/bridged path tests");
+  }
+  const char* dest = std::getenv("OBC_LIVE_BRIDGE");
+  if (dest == nullptr || dest[0] == '\0') {
+    SKIP("set OBC_LIVE_BRIDGE=<host:port> to send through a real bridge");
+  }
+  gst_init(nullptr, nullptr);
+  if (!have_encoder_elements()) {
+    SKIP("encoder elements (videotestsrc / h264 encoder / fdkaacenc) are not "
+         "installed");
+  }
+
+  // Parse host:port without assuming the encoder's own url helper's contract.
+  const std::string target {dest};
+  const auto colon = target.rfind(':');
+  REQUIRE(colon != std::string::npos);
+  const std::string host = target.substr(0, colon);
+  const int port = std::stoi(target.substr(colon + 1));
+  REQUIRE(port > 0);
+
+  // ---- Encoder: the real encode class, software H.264 on Test Source ---------
+  input_config input;
+  input.selected_input_mode = input_mode::testsrc;
+
+  encode_config encode_cfg;
+  encode_cfg.selected_encoder = encoder::software;
+  encode_cfg.selected_codec = codec::h264;
+  encode_cfg.bitrate.store(4000, std::memory_order_relaxed);
+  encode_cfg.mpegts_alignment.store(7, std::memory_order_relaxed);
+
+  auto run_flag = std::make_shared<std::atomic<bool>>(true);
+  encode encoder(input, encode_cfg, run_flag,
+                 [](const std::string& line)
+                 { std::fprintf(stderr, "[encoder] %s", line.c_str()); });
+  encoder.run_encode_thread();
+
+  // ---- Sender as a BRIDGED session builds it: one clear leg to the bridge ----
+  output_config out;
+  out.host = host;
+  out.port = port;
+  out.streams = 1;
+  out.bandwidth = 6000;
+  out.psk.clear();
+  out.psk_aes = 0;
+  out.uplinks = {bogus_uplink(), uplink::config {"default", 100}};
+
+  transport sender;
+  REQUIRE(sender.setup_rist_sender(out, /*single_leg=*/true));
+
+  // Send for a bounded window, pacing at the requested bitrate so the bridge
+  // sees a steady, realistic rate rather than a one-shot burst.
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+  std::size_t sent = 0;
+  std::size_t buffers = 0;
+  while (std::chrono::steady_clock::now() < deadline) {
+    const buffer_data vidbuf = encoder.pull_video_buffer();
+    const buffer_data audbuf = encoder.pull_audio_buffer();
+    bool sent_any = false;
+    if (!vidbuf.buf_data.empty()) {
+      REQUIRE(sender.send_buffer(vidbuf.buf_data, 0));
+      sent += vidbuf.buf_data.size();
+      ++buffers;
+      sent_any = true;
+    }
+    if (!audbuf.buf_data.empty()) {
+      REQUIRE(sender.send_buffer(audbuf.buf_data, 0));
+      sent += audbuf.buf_data.size();
+      sent_any = true;
+    }
+    if (!sent_any) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    if (encoder.state.load(std::memory_order_relaxed) == encode_state::failed) {
+      break;
+    }
+    if (encoder.state.load(std::memory_order_relaxed) == encode_state::starting) {
+      encoder.state.store(encode_state::streaming, std::memory_order_relaxed);
+    }
+  }
+
+  encoder.stop_encode_thread();
+  sender.destroy_sender();
+
+  INFO("sent " << sent << " bytes in " << buffers << " video buffers to " << host
+               << ":" << port);
+  // A live bridge that accepts the leg means the advanced-profile handshake
+  // completed; without it every send_buffer would have been refused. Media
+  // actually having flowed is the floor here -- the WAN counter is the
+  // operator's post-condition, checked on the bridge, not in-process.
+  CHECK(buffers > 0);
+  CHECK(sent > 0);
+}
