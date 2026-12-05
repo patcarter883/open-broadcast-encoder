@@ -98,6 +98,26 @@ target_compile_features(basic_function_test PRIVATE cxx_std_20)
 
 catch_discover_tests(basic_function_test)
 
+# Chain, end to end: the real encode class on Test Source -> the production RIST
+# sender -> a real libRIST receiver on loopback -> demux/discover the delivered
+# bytes. basic_function_test stops at the appsink and rist_psk_test stops at the
+# payload; this proves the seam between them. Tagged [live]: it binds a UDP
+# socket and runs real libRIST, so it is excluded from the fast sweep.
+add_executable(rist_chain_e2e_test source/rist_chain_e2e_test.cpp)
+target_link_libraries(
+    rist_chain_e2e_test PRIVATE
+    encode_lib
+    transport_lib
+    open-broadcast-encoder_lib
+    PkgConfig::gstreamer
+    PkgConfig::gstreamer-app
+    PkgConfig::gstreamer-pbutils
+    Catch2::Catch2WithMain
+)
+target_compile_features(rist_chain_e2e_test PRIVATE cxx_std_20)
+
+catch_discover_tests(rist_chain_e2e_test)
+
 # The transcode target's derivation: header-only by design, so the numbers a
 # hosted start body may carry are pinned without a portal or a WAN.
 add_executable(transcode_rate_test source/transcode_rate_test.cpp)
