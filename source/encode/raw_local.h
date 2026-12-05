@@ -168,4 +168,16 @@ private:
   // frame.
   std::uint64_t ts_rewinds_reported {0};
   std::chrono::steady_clock::time_point last_ts_report {};
+
+  // Video-stall detection (live L10). mpegtsmux does NOT error when the video
+  // pad goes silent: it keeps emitting audio-only, and the receiver shows a
+  // frozen picture with sound and no fault anywhere. Measured on this box's
+  // mpegtsmux: with the video branch closed the mux kept writing ~65 kB/3 s of
+  // audio. So "audio arriving, video silent" is the one place worth watching,
+  // and it has to be watched here, because after the mux nothing says the
+  // picture stopped.
+  std::chrono::steady_clock::time_point last_video_frame {};
+  std::chrono::steady_clock::time_point last_stall_report {};
+  bool video_seen {false};
+  bool stall_reported {false};
 };

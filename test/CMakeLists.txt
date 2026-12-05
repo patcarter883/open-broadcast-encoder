@@ -496,9 +496,12 @@ target_link_libraries(
 
 catch_discover_tests(raw_local_control_test)
 
-# The wire-timestamp guard: a rewind or an OBS output restart that resets the
-# epoch is absorbed by the monotonic clamp, and must be counted and named rather
-# than silently compressing the outgoing timeline (live L4/L5).
+# The wire-timestamp guard and the video-stall detector: a rewind or an OBS
+# output restart that resets the epoch is absorbed by the monotonic clamp and
+# must be counted and named rather than silently compressing the outgoing
+# timeline (live L4/L5); and a video pad that goes silent while audio continues
+# must be reported, because mpegtsmux keeps emitting audio-only and no one
+# downstream sees the picture has stopped (live L10).
 add_executable(raw_local_tsguard_test
     source/raw_local_tsguard_test.cpp
     ${CMAKE_SOURCE_DIR}/source/encode/raw_local.cpp

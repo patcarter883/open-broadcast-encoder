@@ -33,6 +33,12 @@ constexpr std::uint32_t kAudioF32Planar = 1u;
 // drift it causes visible instead of silent (live L5).
 constexpr std::uint64_t kEpochResetNs = GST_SECOND;
 
+// How long the picture may be silent, while audio still arrives, before it is
+// called a stall. Chosen under a second so the operator sees it during the
+// event, above a single dropped frame at any sane rate so an ordinary hitch
+// does not trip it.
+constexpr auto kVideoStallThreshold = std::chrono::milliseconds(750);
+
 constexpr std::size_t kMaxPlanes = 3;
 
 #pragma pack(push, 1)
@@ -523,6 +529,36 @@ auto raw_local_input::read_and_push(obc_socket::handle fd) -> bool
                       gst_flow_get_name(ret)));
       return false;
     }
+  }
+
+  // Video-stall detection (live L10): the mux will keep emitting audio-only if
+  // the picture stops, so far downstream no one sees the picture has gone. It
+  // is visible here as audio still arriving while no video frame has for
+  // kVideoStallThreshold. Report the transition (once) and the return, rather
+  // than every frame, so the operator gets one clear line per stall.
+  const auto now_frame = std::chrono::steady_clock::now();
+  if (is_video) {
+    this->last_video_frame = now_frame;
+    this->video_seen = true;
+    if (this->stall_reported) {
+      this->stall_reported = false;
+      this->status("video restored");
+      log("[raw] video frames are arriving again\n");
+    }
+  } else if (this->video_seen && !this->stall_reported &&
+             now_frame - this->last_video_frame >= kVideoStallThreshold) {
+    this->stall_reported = true;
+    this->last_stall_report = now_frame;
+    const auto stalled_for = std::chrono::duration_cast<std::chrono::milliseconds>(
+        now_frame - this->last_video_frame);
+    this->status(std::format(
+        "VIDEO STALLED - no picture for {:.1f}s while audio continues",
+        static_cast<double>(stalled_for.count()) / 1000.0));
+    log(std::format(
+        "[raw] video stalled: no video frame for {:.1f}s while audio is still "
+        "arriving; mpegtsmux keeps emitting audio-only, so the picture is "
+        "frozen on the receiver with no fault downstream\n",
+        static_cast<double>(stalled_for.count()) / 1000.0));
   }
 
   const std::uint64_t total = this->video_frames + this->audio_chunks;
