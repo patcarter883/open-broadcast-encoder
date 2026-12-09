@@ -27,6 +27,7 @@ namespace
 {
 constexpr std::uint16_t kFramePort = 19400;
 constexpr std::uint16_t kStallPort = 19410;
+constexpr std::uint16_t kHealthyPort = 19420;
 
 #pragma pack(push, 1)
 struct wire_stream_header
@@ -129,6 +130,7 @@ struct harness
   GstElement* video = nullptr;
   GstElement* audio = nullptr;
   std::vector<std::string> statuses;
+  std::vector<std::string> logs;
 
   bool build()
   {
@@ -229,6 +231,58 @@ TEST_CASE("a wire rewind is counted and reported on the status line",
     }
   }
   CHECK(saw_rewind);
+}
+
+// A healthy stream must report nothing. OBS stamps both streams from one clock
+// but advances them on separate accumulators -- video by the frame interval,
+// audio by samples over the sample rate -- so the two interleave with a small
+// offset that comes and goes. Watched against ONE shared high-water mark, that
+// ordinary offset is a "rewind" on nearly every chunk of whichever stream is
+// momentarily behind, and the operator watches a counter climb on a stream with
+// nothing wrong with it.
+TEST_CASE("interleaved video and audio are not counted as rewinds",
+          "[raw_local][tsguard]")
+{
+  harness h;
+  REQUIRE(h.build());
+
+  auto log_line = [&h](const std::string& msg) { h.logs.push_back(msg); };
+  auto status_line = [&h](const std::string& msg) {
+    h.statuses.push_back(msg);
+  };
+
+  raw_local_input reader(h.video, h.audio, kHealthyPort, log_line, {},
+                         status_line, push_mode::backpressure);
+  reader.start();
+  const int fd = connect_frame_when_ready(kHealthyPort);
+  REQUIRE(fd >= 0);
+
+  const wire_stream_header hdr = nv12_header();
+  REQUIRE(send_all(fd, &hdr, sizeof(hdr)));
+
+  // Video every 33.33 ms, audio every 21.33 ms, and the audio stamps lag the
+  // video clock by 12 ms -- the shape OBS actually produces. Every audio chunk
+  // but the first lands behind the newest video stamp.
+  const std::uint64_t base = 20'000'000'000ull;
+  const std::uint64_t audio_lag = 12'000'000ull;
+  for (int i = 0; i < 20; ++i) {
+    REQUIRE(send_video(fd, base + i * 33'333'333ull));
+    for (int a = 0; a < 2; ++a) {
+      REQUIRE(send_audio(fd, base + audio_lag + (2 * i + a) * 21'333'333ull));
+    }
+  }
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  reader.stop();
+  obc_socket::close_handle(fd);
+
+  for (const auto& s : h.statuses) {
+    CHECK(s.find("rewind") == std::string::npos);
+  }
+  for (const auto& l : h.logs) {
+    CHECK(l.find("timestamp guard") == std::string::npos);
+    CHECK(l.find("jumped back") == std::string::npos);
+  }
 }
 
 TEST_CASE("a video stall with audio flowing is reported, not silent",
