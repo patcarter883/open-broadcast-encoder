@@ -189,6 +189,34 @@ TEST_CASE("the transcode gop follows the ingest rate, not the portal's guess",
   REQUIRE(json::parse(out)["ingest"]["bandwidth"] == 6000);
 }
 
+TEST_CASE("an out-of-range ingest rate is clamped, not refused",
+          "[hosted][control]")
+{
+  // The receiver validates ingest.bandwidth against 100..100000 and refuses
+  // the ENTIRE start body over one bad number -- the standby slate and every
+  // output ride in it, so a refusal is an allocated session with nothing on
+  // air. A bridged sender's LAN-share figure (80% of gigabit = 800000) is
+  // exactly how this was hit in the field.
+  const char* portal = R"({
+    "schema_version": 5,
+    "session_id": "s_9f2c",
+    "ingest": {"bandwidth": 6000},
+    "source": {"codec": "h264"}
+  })";
+  std::string out;
+  std::string err;
+  REQUIRE(control_client::prepare_hosted_body(
+      portal, codec::h264, out, err, 0, 800000));
+  REQUIRE(json::parse(out)["ingest"]["bandwidth"] == 100000);
+  REQUIRE(control_client::prepare_hosted_body(
+      portal, codec::h264, out, err, 0, 10));
+  REQUIRE(json::parse(out)["ingest"]["bandwidth"] == 100);
+  // In range: unchanged.
+  REQUIRE(control_client::prepare_hosted_body(
+      portal, codec::h264, out, err, 0, 12000));
+  REQUIRE(json::parse(out)["ingest"]["bandwidth"] == 12000);
+}
+
 TEST_CASE("a transcode target the recipe states is run as stated",
           "[hosted][control]")
 {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Pat Carter
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -107,8 +108,13 @@ bool control_client::prepare_hosted_body(const std::string& start_body_json,
   // The ingest rate is the encoder's: it is the only side that knows what it is
   // actually sending, and the portal cannot state it (the allocate request
   // carries only the POP). A body with no ingest object keeps the portal's.
+  //
+  // Clamped to the receiver's contract range (CONTRACT.md §bandwidth:
+  // 100..100000): the receiver refuses the ENTIRE start body over one
+  // out-of-range number, and the standby slate and every output ride in that
+  // body -- a refused start is an allocated session with nothing on air.
   if (ingest_kbps > 0 && body["ingest"].is_object()) {
-    body["ingest"]["bandwidth"] = ingest_kbps;
+    body["ingest"]["bandwidth"] = std::clamp(ingest_kbps, 100, 100000);
   }
 
   if (ingest_fps > 0) {
