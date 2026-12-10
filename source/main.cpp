@@ -3105,6 +3105,11 @@ auto main(int argc, char** argv) -> int
   ctx.ui->set_config(config_snapshot());
   // The pane states the restored figure, or that it describes another address.
   refresh_upload_display();
+  // Nothing has run yet, so the true lifecycle state is idle, and the panes
+  // read it from publish_encode_state() alone. Without this first word the
+  // pre-start actions (bridge calibrate) stayed greyed with a "stop the
+  // stream" tooltip on a fresh launch that has no stream to stop.
+  publish_encode_state(encode_state::idle);
 
   // A previous run can leave an allocation behind (a crash, a service restart,
   // a kill that beat the release). E3: do NOT hand it back -- reattach to it.
