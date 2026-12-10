@@ -104,3 +104,20 @@ TEST_CASE("a bridged session is capped at a share of its interface",
   // The flat ceiling is the floor, so a slow link never sizes below it.
   CHECK(rist_bridged_cap_kbps(10) == rist_bridged_ceiling_kbps);
 }
+
+TEST_CASE("a bridged receiver sizes its ingest from the link calibration",
+          "[rist][bandwidth]")
+{
+  // The receiver sits behind the bridge's WAN legs: the calibrated aggregate
+  // sizes its ring, not the sender's LAN share.
+  CHECK(receiver_ingest_bandwidth_kbps(true, 12000, 800000) == 12000);
+  // Nothing measured this launch: state nothing (0), so the portal's
+  // plan-clamped placeholder stands. The sender's bridged figure is 80% of
+  // the LAN -- 800000 on gigabit -- and the receiver refuses the WHOLE start
+  // body for it, taking the standby slate and every output with it.
+  CHECK(receiver_ingest_bandwidth_kbps(true, 0, 800000) == 0);
+  // Direct: the receiver terminates the sender's own leg, so it takes the
+  // sender's ceiling.
+  CHECK(receiver_ingest_bandwidth_kbps(false, 0, 7000) == 7000);
+  CHECK(receiver_ingest_bandwidth_kbps(false, 12000, 7000) == 7000);
+}
