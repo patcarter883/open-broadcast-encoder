@@ -65,7 +65,8 @@ bool control_client::prepare_hosted_body(const std::string& start_body_json,
                                          std::uint32_t ingest_width,
                                          std::uint32_t ingest_height,
                                          int source_kbps,
-                                         int link_budget_kbps)
+                                         int link_budget_kbps,
+                                         bool standby_enabled)
 {
   json body = json::parse(start_body_json, nullptr, false);
   if (body.is_discarded() || !body.is_object()) {
@@ -96,14 +97,16 @@ bool control_client::prepare_hosted_body(const std::string& start_body_json,
   body["source"]["height"] = static_cast<int>(ingest_height);
   body["source"]["fps"] = static_cast<int>(ingest_fps);
 
-  // Every hosted session runs the slate: Stop Encode leaves the session
-  // allocated and the node on standby (main.cpp's stop()). A body that already
-  // carries a standby object keeps its other members (brand image, text,
-  // timeouts) -- only `enabled` is the encoder's to state.
+  // The slate is the operator's switch (the Session pane's "Standby slate"
+  // toggle), carried here as `standby_enabled`. On (the default) holds the slate
+  // in front of an idle session so Stop Encode leaves something on air; off
+  // passes the live feed straight through with no slate in the pipeline. A body
+  // that already carries a standby object keeps its other members (brand image,
+  // text, timeouts) -- only `enabled` is the encoder's to state.
   if (!body["standby"].is_object()) {
     body["standby"] = json::object();
   }
-  body["standby"]["enabled"] = true;
+  body["standby"]["enabled"] = standby_enabled;
 
   // The ingest rate is the encoder's: it is the only side that knows what it is
   // actually sending, and the portal cannot state it (the allocate request
@@ -168,7 +171,8 @@ bool control_client::start_hosted(const std::string& control_url,
                                   std::uint32_t ingest_width,
                                   std::uint32_t ingest_height,
                                   int source_kbps,
-                                  int link_budget_kbps)
+                                  int link_budget_kbps,
+                                  bool standby_enabled)
 {
   // Split the allocation's control_url into the origin httplib wants and the
   // path /start hangs off.
@@ -190,7 +194,8 @@ bool control_client::start_hosted(const std::string& control_url,
                            ingest_width,
                            ingest_height,
                            source_kbps,
-                           link_budget_kbps))
+                           link_budget_kbps,
+                           standby_enabled))
   {
     return false;
   }

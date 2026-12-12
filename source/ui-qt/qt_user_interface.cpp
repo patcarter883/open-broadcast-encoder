@@ -779,6 +779,19 @@ void qt_user_interface::build_session_panel(QVBoxLayout* body, QWidget* page)
   row->addStretch(1);
   body->addWidget(buttons);
 
+  // The standby slate switch: on holds the slate in front of an idle session
+  // (Stop Encode leaves something on air); off is a straight pass-through with
+  // no slate in the pipeline. It rides the /start body's standby.enabled, so it
+  // must be set before Allocate.
+  hosted_standby_ =
+      new QCheckBox(QStringLiteral("Standby slate when idle"), page);
+  hosted_standby_->setObjectName(QStringLiteral("hostedStandby"));
+  hosted_standby_->setToolTip(QStringLiteral(
+      "With the slate on, a held session stays on air showing the standby "
+      "picture; turning it off sends the live feed straight through with no "
+      "slate. Takes effect at the next Allocate."));
+  body->addWidget(hosted_standby_);
+
   hosted_state_line_ = new QLabel(QStringLiteral("no session"), page);
   hosted_state_line_->setObjectName(QStringLiteral("hostedState"));
   hosted_state_line_->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -842,6 +855,22 @@ void qt_user_interface::build_session_panel(QVBoxLayout* body, QWidget* page)
                    &QPushButton::clicked,
                    page,
                    [this] { confirm_end_session(); });
+  QObject::connect(hosted_standby_,
+                   &QCheckBox::toggled,
+                   page,
+                   [this](bool checked)
+                   {
+                     if (loading_) {
+                       return;
+                     }
+                     if (model_.standby_enabled.has_value()
+                         && *model_.standby_enabled == checked) {
+                       return;
+                     }
+                     core::config_patch patch;
+                     patch.standby_enabled = checked;
+                     dispatch_field(patch);
+                   });
 
   apply_hosted_state();
 }
@@ -1100,6 +1129,9 @@ void qt_user_interface::populate_panes(const core::config_patch& current)
   }
   if (bridge_encrypt_ != nullptr) {
     bridge_encrypt_->setChecked(current.encrypt_wan_leg.value_or(false));
+  }
+  if (hosted_standby_ != nullptr) {
+    hosted_standby_->setChecked(current.standby_enabled.value_or(true));
   }
   loading_ = false;
   rebuild_bond_rows();

@@ -232,6 +232,14 @@ auto session::apply(const config_patch& patch) -> apply_result
          lib_.encoder_name,
          configurable,
          result);
+  // The slate toggle need not be idle: it only affects the NEXT /start body, and
+  // the operator may flip it while reviewing a session. It changes no running
+  // pipeline.
+  if (patch.standby_enabled.has_value()
+      && lib_.hosted.standby_enabled != *patch.standby_enabled) {
+    lib_.hosted.standby_enabled = *patch.standby_enabled;
+    result.changed = true;
+  }
   assign("encrypt_wan_leg",
          patch.encrypt_wan_leg,
          lib_.bridge_ctl.encrypt_wan_leg,

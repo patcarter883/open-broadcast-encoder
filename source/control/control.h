@@ -85,7 +85,8 @@ public:
                                   std::uint32_t ingest_width = 0,
                                   std::uint32_t ingest_height = 0,
                                   int source_kbps = 0,
-                                  int link_budget_kbps = 0);
+                                  int link_budget_kbps = 0,
+                                  bool standby_enabled = true);
 
   static bool start_hosted(const std::string& control_url,
                            const std::string& control_token,
@@ -97,7 +98,8 @@ public:
                            std::uint32_t ingest_width = 0,
                            std::uint32_t ingest_height = 0,
                            int source_kbps = 0,
-                           int link_budget_kbps = 0);
+                           int link_budget_kbps = 0,
+                           bool standby_enabled = true);
 
   // The receiver's GET /status, reduced to the one fact the encoder acts on
   // (E4). While a session is held and this encoder is not sending, a receiver

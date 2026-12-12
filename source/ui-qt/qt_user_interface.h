@@ -185,6 +185,7 @@ private:
   QPushButton* hosted_signout_ = nullptr;
   QPushButton* hosted_allocate_ = nullptr;
   QPushButton* hosted_end_session_ = nullptr;
+  QCheckBox* hosted_standby_ = nullptr;
   // Destination ▸ Bridge: one address, four actions, three link fields.
   QLineEdit* bridge_address_ = nullptr;
   QPushButton* bridge_find_ = nullptr;

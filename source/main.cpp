@@ -1450,7 +1450,8 @@ static void apply_allocation_to_receiver(const hosted_session& session,
                                    geometry.width,
                                    geometry.height,
                                    source_kbps,
-                                   link_budget_kbps))
+                                   link_budget_kbps,
+                                   ctx.lib.hosted.standby_enabled))
   {
     transport_log("Receiver configured for session " + session.session_id
                   + ".\n");
@@ -2943,6 +2944,7 @@ static auto config_snapshot() -> core::config_patch
   patch.rist_address = ctx.lib.output_cfg.address;
   patch.backplane_url = ctx.lib.hosted.backplane_url;
   patch.encoder_name = ctx.lib.encoder_name;
+  patch.standby_enabled = ctx.lib.hosted.standby_enabled;
   patch.encrypt_wan_leg = ctx.lib.bridge_ctl.encrypt_wan_leg;
   patch.bridge_address = ctx.lib.bridge_ctl.address;
   patch.bridge_listen_url = ctx.lib.bridge_ctl.listen_url;

@@ -112,6 +112,40 @@ TEST_CASE("an existing standby object is switched on, never duplicated",
   REQUIRE(body["source"]["height"] == 720);
 }
 
+TEST_CASE("the operator's slate toggle decides standby.enabled",
+          "[hosted][control]")
+{
+  // The Session pane's "Standby slate" switch is the operator's, and the
+  // receiver obeys it via the body's standby.enabled. Toggle off must reach the
+  // wire as false -- the switch would otherwise be a no-op, which is exactly the
+  // defect (the entrypoint forced --no-standby and the body was ignored). Toggle
+  // on is the default and states true.
+  const char* portal = R"({
+    "schema_version": 2,
+    "session_id": "s_9f2c",
+    "source": {"codec": "h264"},
+    "standby": {"brand_image": "/usr/share/obr/brand.png"},
+    "outputs": [{"id": "out1", "type": "rtmp", "url": "rtmp://a.example/live2"}]
+  })";
+  std::string out;
+  std::string err;
+
+  // Default (on): enabled is true.
+  REQUIRE(control_client::prepare_hosted_body(
+      portal, codec::h264, out, err, 30, 0, 1280, 720, 0, 0, true));
+  REQUIRE(json::parse(out)["standby"]["enabled"] == true);
+
+  // Toggled off: enabled is false, and the portal's other members survive.
+  REQUIRE(control_client::prepare_hosted_body(
+      portal, codec::h264, out, err, 30, 0, 1280, 720, 0, 0, false));
+  {
+    const json body = json::parse(out);
+    REQUIRE(body["standby"]["enabled"] == false);
+    REQUIRE(body["standby"]["enabled"].is_boolean());
+    REQUIRE(body["standby"]["brand_image"] == "/usr/share/obr/brand.png");
+  }
+}
+
 TEST_CASE(
     "the source codec the encoder sends is its own, not the portal's default",
     "[hosted][control]")
