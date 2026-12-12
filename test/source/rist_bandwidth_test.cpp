@@ -105,19 +105,24 @@ TEST_CASE("a bridged session is capped at a share of its interface",
   CHECK(rist_bridged_cap_kbps(10) == rist_bridged_ceiling_kbps);
 }
 
-TEST_CASE("a bridged receiver sizes its ingest from the link calibration",
+TEST_CASE("a bridged receiver sizes its ingest from the link calibration or payload",
           "[rist][bandwidth]")
 {
   // The receiver sits behind the bridge's WAN legs: the calibrated aggregate
   // sizes its ring, not the sender's LAN share.
-  CHECK(receiver_ingest_bandwidth_kbps(true, 12000, 800000) == 12000);
-  // Nothing measured this launch: state nothing (0), so the portal's
-  // plan-clamped placeholder stands. The sender's bridged figure is 80% of
-  // the LAN -- 800000 on gigabit -- and the receiver refuses the WHOLE start
-  // body for it, taking the standby slate and every output with it.
-  CHECK(receiver_ingest_bandwidth_kbps(true, 0, 800000) == 0);
+  CHECK(receiver_ingest_bandwidth_kbps(true, 12000, 800000, 7000) == 12000);
+  // Nothing measured this launch: derive from the payload the encoder sends --
+  // the stream rate plus retransmission headroom -- rather than the sender's
+  // LAN share (800000, past the ceiling) or stating nothing.
+  // payload 7000 -> stream 7000+128 audio +3% = 7341 -> +50% headroom = 11011.
+  CHECK(receiver_ingest_bandwidth_kbps(true, 0, 800000, 7000) == 11011);
+  // No payload either: state nothing (0) and let the portal's reservation
+  // stand; an absent rate is the only honest answer.
+  CHECK(receiver_ingest_bandwidth_kbps(true, 0, 800000, 0) == 0);
   // Direct: the receiver terminates the sender's own leg, so it takes the
   // sender's ceiling.
-  CHECK(receiver_ingest_bandwidth_kbps(false, 0, 7000) == 7000);
-  CHECK(receiver_ingest_bandwidth_kbps(false, 12000, 7000) == 7000);
+  CHECK(receiver_ingest_bandwidth_kbps(false, 0, 7000, 7000) == 7000);
+  CHECK(receiver_ingest_bandwidth_kbps(false, 12000, 7000, 7000) == 7000);
+  // A very large payload is clamped to the receiver's contract ceiling.
+  CHECK(receiver_ingest_bandwidth_kbps(true, 0, 800000, 200000) == 100000);
 }

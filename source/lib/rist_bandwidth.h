@@ -66,16 +66,18 @@ auto rist_bandwidth_kbps(int payload_kbps,
 
 // The bandwidth the RECEIVER's ingest declares, which is not the sender's
 // figure. A bridged session's receiver sits behind the bridge's WAN legs, so
-// its ring is sized by the calibrated link budget (Calibrate links), not by
-// the LAN the encoder reaches the bridge over: 80% of a gigabit LAN is 800000
-// kbps, past the receiver's contract ceiling, and the receiver refuses the
-// whole start body. `link_budget_kbps` is 0 when nothing has been measured
-// this launch, and 0 means "state nothing" -- the portal's plan-clamped
-// placeholder stands. A direct receiver sits on the sender's own leg and
-// takes the sender's ceiling.
+// its ring is sized by the calibrated link budget (Calibrate links) when one
+// exists. When nothing was measured this launch it is derived from the payload
+// the encoder actually sends (`payload_kbps`) -- the stream rate plus
+// retransmission headroom, clamped to the receiver's contract range -- rather
+// than left to the portal's reservation. The sender's bridged figure (80% of
+// the LAN, past the receiver's ceiling) is never used: it is the wrong leg and
+// the receiver refuses the whole start body over it. A direct receiver sits on
+// the sender's own leg and takes the sender's ceiling.
 auto receiver_ingest_bandwidth_kbps(bool bridged,
                                     int link_budget_kbps,
-                                    int sender_kbps) -> int;
+                                    int sender_kbps,
+                                    int payload_kbps) -> int;
 
 // The figure to size a direct sender from. A measurement describes the path to
 // one destination, so it applies only while the session sends there: a stored

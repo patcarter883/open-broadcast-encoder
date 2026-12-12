@@ -1430,15 +1430,15 @@ static void apply_allocation_to_receiver(const hosted_session& session,
     return;
   }
   // The receiver's ingest ring is sized by the leg IT sits behind. For a
-  // bridged session that is the calibrated WAN budget, not the sender's
-  // figure: the sender's bridged cap is a share of the encoder->bridge LAN
-  // (80% of a gigabit = 800000 kbps), which is both the wrong leg and past
-  // the receiver's contract ceiling -- and the receiver refuses the whole
-  // start body over one bad number, taking the slate and every output with
-  // it. Unmeasured budget: state nothing, and the portal's placeholder
-  // stands.
+  // bridged session that is the calibrated WAN budget, or -- when nothing was
+  // measured this launch -- the rate derived from the payload the encoder
+  // sends, never the sender's LAN share: the sender's bridged cap is a share
+  // of the encoder->bridge LAN (80% of a gigabit = 800000 kbps), which is both
+  // the wrong leg and past the receiver's contract ceiling -- and the receiver
+  // refuses the whole start body over one bad number, taking the slate and
+  // every output with it.
   const int receiver_kbps = receiver_ingest_bandwidth_kbps(
-      session.is_bridged(), link_budget_kbps, sender_kbps);
+      session.is_bridged(), link_budget_kbps, sender_kbps, source_kbps);
   std::string err;
   if (control_client::start_hosted(session.control_url,
                                    session.control_token,
@@ -1637,11 +1637,14 @@ static void hosted_allocate()
   const std::string encoder_name = ctx.lib.encoder_name;
   // Copied on the UI thread: the worker below must never read ctx itself.
   const codec source_codec = ctx.lib.encode_cfg.selected_codec;
-  // What the portal's transcode sizing needs and only this encoder can state:
-  // its own encode bitrate. `measured_budget_kbps` is left empty on purpose --
-  // the bridge does not relay WAN link statistics back to the encoder yet, so
-  // there is no end-to-end measurement to send, and an estimate arriving under
-  // that name would be read by the portal as one.
+  // What the portal's transcode and ingest sizing needs and only this encoder
+  // can state: its own encode bitrate, and -- once the bridge has been
+  // calibrated -- the measured WAN budget of the leg the receiver sits behind.
+  // The budget rides as measured_budget_kbps so the portal's reservation (node
+  // charge, memory model, panel figure, transcode cap) follows the calibrated
+  // link instead of a flat placeholder. Unmeasured (no Calibrate this launch)
+  // it is omitted, and the portal falls back to the declared bitrate plus
+  // overhead; leaving the field absent, never zero, is what tells it apart.
   bitrate_inputs bitrates;
   const int encode_kbps =
       ctx.lib.encode_cfg.bitrate.load(std::memory_order_relaxed);
@@ -1653,6 +1656,9 @@ static void hosted_allocate()
   // transport ceiling.
   const int link_budget_kbps =
       ctx.lib.bridge_link_budget_kbps.load(std::memory_order_relaxed);
+  if (link_budget_kbps > 0) {
+    bitrates.measured_budget_kbps = static_cast<std::uint32_t>(link_budget_kbps);
+  }
 
   if (hosted.backplane_url.empty() || hosted.device_token.empty()) {
     if (ctx.ui != nullptr) {
