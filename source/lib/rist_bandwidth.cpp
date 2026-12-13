@@ -26,15 +26,32 @@ auto rist_bandwidth_kbps(int payload_kbps,
 
 auto receiver_ingest_bandwidth_kbps(bool bridged,
                                     int link_budget_kbps,
-                                    int sender_kbps) -> int
+                                    int sender_kbps,
+                                    int payload_kbps) -> int
 {
   if (!bridged) {
     return sender_kbps;
   }
-  // Unmeasured: state nothing and let the portal's placeholder stand. The
-  // sender's bridged figure is the LAN share, which is the wrong leg AND out
-  // of the receiver's accepted range.
-  return link_budget_kbps > 0 ? link_budget_kbps : 0;
+  // A bridged session's receiver sits behind the bridge's WAN legs. The
+  // calibrated link budget is the true capacity of that leg, so it wins when a
+  // measurement exists. The sender's bridged figure is the LAN share (80% of a
+  // gigabit = 800000 kbps), which is the wrong leg AND past the receiver's
+  // contract ceiling, so it is never used here.
+  if (link_budget_kbps > 0) {
+    return link_budget_kbps;
+  }
+  // No calibration this launch: derive a real figure from the payload the
+  // encoder actually sends -- the stream rate plus retransmission headroom --
+  // rather than stating nothing. Stating nothing leaves the portal's
+  // reservation to size the ring, which is a round-trip the encoder can skip
+  // and which may be plan-capped below the real stream. The result is clamped
+  // to the receiver's contract range so the whole start body is never refused.
+  if (payload_kbps <= 0) {
+    return 0;
+  }
+  const int stream_kbps = rist_stream_rate_kbps(payload_kbps);
+  const int wanted = stream_kbps + rist_direct_headroom_kbps(stream_kbps);
+  return std::clamp(wanted, 100, 100000);
 }
 
 auto rist_direct_headroom_kbps(int stream_kbps) -> int
