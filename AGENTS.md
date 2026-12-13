@@ -132,11 +132,13 @@ Always run `cmake --build build -t format-fix` before committing.
 
 | Dependency | Purpose | Source |
 |------------|---------|--------|
-| **GStreamer 1.24+** | Media pipelines | pkg-config (gstreamer-1.0, gstreamer-app-1.0, etc.) |
+| **GStreamer 1.28+** | Media pipelines | pkg-config (gstreamer-1.0, gstreamer-net-1.0, gstreamer-sdp-1.0, gstreamer-rtp-1.0, gstreamer-app-1.0, gstreamer-video-1.0) |
 | **Qt 6 Widgets** | GUI framework | system Qt 6 (`find_package(Qt6 COMPONENTS Widgets)`) |
-| **NDI** | Network Device Interface | system NDI SDK |
-| **rist-cpp** | RIST protocol wrapper | external/rist-cpp (git submodule) |
-| **fmt** | Formatting library | vcpkg |
+| **OpenSSL** | TLS for the control plane | system (`find_package(OpenSSL REQUIRED)`) |
+| **nlohmann_json** | JSON parsing | vcpkg |
+| **Catch2 3.7+** | Test framework | vcpkg, via the `test` manifest feature |
+| **NDI** | Network Device Interface | GStreamer `ndisrc` at run time; SDK only when `OBC_ENABLE_NDI=ON` |
+| **rist-cpp** | RIST protocol wrapper | external/rist-cpp (git submodule), built by meson via `cmake/ExternalBuilds.cmake` |
 
 ## GStreamer Pipeline Construction
 
@@ -315,6 +317,15 @@ Submodules:
 - `external/sdp-tools-cpp` - SDP parsing helpers
 
 ## Developer Workflows
+
+### Dev container
+
+There is no `.devcontainer/` in this tree. The dependency stack that CI proves
+green is documented in the workspace's `docs/DEV-ENVIRONMENT.md` — the Ubuntu
+26.04 product-build lane and the Fedora 44 sanitizer lane, with the reason each
+non-obvious package is present. Read it before hand-assembling a container: the
+GStreamer floor is 1.28, and `ubuntu-22.04`/`24.04` runners ship 1.20/1.24 and
+die at configure.
 
 ### CMake Presets
 

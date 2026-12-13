@@ -144,6 +144,9 @@ auto read_field(std::string_view key,
   if (key == "encoder_name") {
     return take_string(value, out.encoder_name);
   }
+  if (key == "standby_enabled") {
+    return take_bool(value, out.standby_enabled);
+  }
   if (key == "encrypt_wan_leg") {
     return take_bool(value, out.encrypt_wan_leg);
   }
@@ -256,6 +259,9 @@ auto config_patch_to_json(const config_patch& patch) -> std::string
   if (patch.encoder_name.has_value()) {
     out["encoder_name"] = *patch.encoder_name;
   }
+  if (patch.standby_enabled.has_value()) {
+    out["standby_enabled"] = *patch.standby_enabled;
+  }
   if (patch.encrypt_wan_leg.has_value()) {
     out["encrypt_wan_leg"] = *patch.encrypt_wan_leg;
   }
@@ -303,6 +309,7 @@ auto config_patch_field_count(const config_patch& patch) -> std::size_t
   count += patch.rist_address.has_value() ? 1 : 0;
   count += patch.backplane_url.has_value() ? 1 : 0;
   count += patch.encoder_name.has_value() ? 1 : 0;
+  count += patch.standby_enabled.has_value() ? 1 : 0;
   count += patch.encrypt_wan_leg.has_value() ? 1 : 0;
   count += patch.bridge_address.has_value() ? 1 : 0;
   count += patch.bridge_listen_url.has_value() ? 1 : 0;

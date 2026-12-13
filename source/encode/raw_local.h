@@ -158,8 +158,21 @@ private:
   // PTS: a rewind or an OBS output restart resets the epoch, and the outgoing
   // clamp hides it. Counted so the condition is reported rather than absorbed
   // (live L4/L5). Read on the reader thread, reported on the status line.
-  std::uint64_t last_wire_timestamp {0};
-  bool wire_ts_set {false};
+  //
+  // Per stream, and deliberately so. The two are stamped from OBS's one clock
+  // but advance on separate accumulators -- video by the frame interval, audio
+  // by samples over the sample rate -- so they interleave with a small offset
+  // that comes and goes. One shared "last timestamp" reads that ordinary
+  // interleaving as a rewind on nearly every chunk of whichever stream is
+  // momentarily behind. The OBS plugin counts per stream for the same reason.
+  //
+  // These span an OBS reconnect on purpose: the reader outlives the connection,
+  // and an output that restarts and stamps from zero is precisely the epoch
+  // reset this exists to name. Seeding them per connection would hide it.
+  std::uint64_t last_video_wire_ts {0};
+  std::uint64_t last_audio_wire_ts {0};
+  bool video_wire_ts_set {false};
+  bool audio_wire_ts_set {false};
   std::uint64_t ts_rewinds {0};
   std::uint64_t ts_epochs {0};
   std::uint64_t ts_clamped {0};

@@ -112,6 +112,40 @@ TEST_CASE("an existing standby object is switched on, never duplicated",
   REQUIRE(body["source"]["height"] == 720);
 }
 
+TEST_CASE("the operator's slate toggle decides standby.enabled",
+          "[hosted][control]")
+{
+  // The Session pane's "Standby slate" switch is the operator's, and the
+  // receiver obeys it via the body's standby.enabled. Toggle off must reach the
+  // wire as false -- the switch would otherwise be a no-op, which is exactly the
+  // defect (the entrypoint forced --no-standby and the body was ignored). Toggle
+  // on is the default and states true.
+  const char* portal = R"({
+    "schema_version": 2,
+    "session_id": "s_9f2c",
+    "source": {"codec": "h264"},
+    "standby": {"brand_image": "/usr/share/obr/brand.png"},
+    "outputs": [{"id": "out1", "type": "rtmp", "url": "rtmp://a.example/live2"}]
+  })";
+  std::string out;
+  std::string err;
+
+  // Default (on): enabled is true.
+  REQUIRE(control_client::prepare_hosted_body(
+      portal, codec::h264, out, err, 30, 0, 1280, 720, 0, 0, true));
+  REQUIRE(json::parse(out)["standby"]["enabled"] == true);
+
+  // Toggled off: enabled is false, and the portal's other members survive.
+  REQUIRE(control_client::prepare_hosted_body(
+      portal, codec::h264, out, err, 30, 0, 1280, 720, 0, 0, false));
+  {
+    const json body = json::parse(out);
+    REQUIRE(body["standby"]["enabled"] == false);
+    REQUIRE(body["standby"]["enabled"].is_boolean());
+    REQUIRE(body["standby"]["brand_image"] == "/usr/share/obr/brand.png");
+  }
+}
+
 TEST_CASE(
     "the source codec the encoder sends is its own, not the portal's default",
     "[hosted][control]")
@@ -194,6 +228,34 @@ TEST_CASE("the transcode gop follows the ingest rate, not the portal's guess",
   // An unknown rate leaves the portal's value alone.
   REQUIRE(control_client::prepare_hosted_body(portal, codec::h265, out, err));
   REQUIRE(json::parse(out)["ingest"]["bandwidth"] == 6000);
+}
+
+TEST_CASE("an out-of-range ingest rate is clamped, not refused",
+          "[hosted][control]")
+{
+  // The receiver validates ingest.bandwidth against 100..100000 and refuses
+  // the ENTIRE start body over one bad number -- the standby slate and every
+  // output ride in it, so a refusal is an allocated session with nothing on
+  // air. A bridged sender's LAN-share figure (80% of gigabit = 800000) is
+  // exactly how this was hit in the field.
+  const char* portal = R"({
+    "schema_version": 5,
+    "session_id": "s_9f2c",
+    "ingest": {"bandwidth": 6000},
+    "source": {"codec": "h264"}
+  })";
+  std::string out;
+  std::string err;
+  REQUIRE(control_client::prepare_hosted_body(
+      portal, codec::h264, out, err, 0, 800000));
+  REQUIRE(json::parse(out)["ingest"]["bandwidth"] == 100000);
+  REQUIRE(control_client::prepare_hosted_body(
+      portal, codec::h264, out, err, 0, 10));
+  REQUIRE(json::parse(out)["ingest"]["bandwidth"] == 100);
+  // In range: unchanged.
+  REQUIRE(control_client::prepare_hosted_body(
+      portal, codec::h264, out, err, 0, 12000));
+  REQUIRE(json::parse(out)["ingest"]["bandwidth"] == 12000);
 }
 
 TEST_CASE("a transcode target the recipe states is run as stated",

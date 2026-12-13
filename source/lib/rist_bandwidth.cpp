@@ -24,6 +24,19 @@ auto rist_bandwidth_kbps(int payload_kbps,
   return std::max(ceiling, stream_kbps);
 }
 
+auto receiver_ingest_bandwidth_kbps(bool bridged,
+                                    int link_budget_kbps,
+                                    int sender_kbps) -> int
+{
+  if (!bridged) {
+    return sender_kbps;
+  }
+  // Unmeasured: state nothing and let the portal's placeholder stand. The
+  // sender's bridged figure is the LAN share, which is the wrong leg AND out
+  // of the receiver's accepted range.
+  return link_budget_kbps > 0 ? link_budget_kbps : 0;
+}
+
 auto rist_direct_headroom_kbps(int stream_kbps) -> int
 {
   return stream_kbps * rist_direct_headroom_pct / 100;

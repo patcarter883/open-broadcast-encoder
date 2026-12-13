@@ -35,6 +35,7 @@ struct config_patch
   std::optional<std::string> rist_address;
   std::optional<std::string> backplane_url;
   std::optional<std::string> encoder_name;
+  std::optional<bool> standby_enabled;
   std::optional<bool> encrypt_wan_leg;
   std::optional<std::string> bridge_address;
   std::optional<std::string> bridge_listen_url;

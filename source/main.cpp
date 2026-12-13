@@ -1419,7 +1419,7 @@ static void hosted_sign_out()
 static void apply_allocation_to_receiver(const hosted_session& session,
                                          codec source_codec,
                                          const source_geometry& geometry,
-                                         int ingest_kbps,
+                                         int sender_kbps,
                                          int source_kbps,
                                          int link_budget_kbps)
 {
@@ -1429,6 +1429,16 @@ static void apply_allocation_to_receiver(const hosted_session& session,
                     " left unconfigured.\n");
     return;
   }
+  // The receiver's ingest ring is sized by the leg IT sits behind. For a
+  // bridged session that is the calibrated WAN budget, not the sender's
+  // figure: the sender's bridged cap is a share of the encoder->bridge LAN
+  // (80% of a gigabit = 800000 kbps), which is both the wrong leg and past
+  // the receiver's contract ceiling -- and the receiver refuses the whole
+  // start body over one bad number, taking the slate and every output with
+  // it. Unmeasured budget: state nothing, and the portal's placeholder
+  // stands.
+  const int receiver_kbps = receiver_ingest_bandwidth_kbps(
+      session.is_bridged(), link_budget_kbps, sender_kbps);
   std::string err;
   if (control_client::start_hosted(session.control_url,
                                    session.control_token,
@@ -1436,11 +1446,12 @@ static void apply_allocation_to_receiver(const hosted_session& session,
                                    source_codec,
                                    err,
                                    geometry.fps,
-                                   ingest_kbps,
+                                   receiver_kbps,
                                    geometry.width,
                                    geometry.height,
                                    source_kbps,
-                                   link_budget_kbps))
+                                   link_budget_kbps,
+                                   ctx.lib.hosted.standby_enabled))
   {
     transport_log("Receiver configured for session " + session.session_id
                   + ".\n");
@@ -1804,9 +1815,9 @@ static void hosted_allocate()
         }
         // The encoder is authoritative on the ingest rate: the portal's
         // transport row states a placeholder it cannot know (DT-22 sends only
-        // the POP). The receiver gets the same ceiling the sender uses, so the
-        // two ends size their recovery rings alike -- and the topology that
-        // decides it is the allocation's, answered just above.
+        // the POP). The sender's own ceiling is computed here; the receiver's
+        // ingest figure is derived inside apply_allocation_to_receiver, which
+        // sizes it by the leg the receiver sits behind.
         apply_allocation_to_receiver(
             outcome.session,
             source_codec,
@@ -2933,6 +2944,7 @@ static auto config_snapshot() -> core::config_patch
   patch.rist_address = ctx.lib.output_cfg.address;
   patch.backplane_url = ctx.lib.hosted.backplane_url;
   patch.encoder_name = ctx.lib.encoder_name;
+  patch.standby_enabled = ctx.lib.hosted.standby_enabled;
   patch.encrypt_wan_leg = ctx.lib.bridge_ctl.encrypt_wan_leg;
   patch.bridge_address = ctx.lib.bridge_ctl.address;
   patch.bridge_listen_url = ctx.lib.bridge_ctl.listen_url;
@@ -3105,6 +3117,11 @@ auto main(int argc, char** argv) -> int
   ctx.ui->set_config(config_snapshot());
   // The pane states the restored figure, or that it describes another address.
   refresh_upload_display();
+  // Nothing has run yet, so the true lifecycle state is idle, and the panes
+  // read it from publish_encode_state() alone. Without this first word the
+  // pre-start actions (bridge calibrate) stayed greyed with a "stop the
+  // stream" tooltip on a fresh launch that has no stream to stop.
+  publish_encode_state(encode_state::idle);
 
   // A previous run can leave an allocation behind (a crash, a service restart,
   // a kill that beat the release). E3: do NOT hand it back -- reattach to it.

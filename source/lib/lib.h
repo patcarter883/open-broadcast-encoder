@@ -229,6 +229,12 @@ struct hosted_config
   // the report, and needed to fetch a pair token the portal holds (DT-21 path
   // A).
   long bridge_id = 0;
+  // Whether the hosted session holds the standby slate on air when the feed is
+  // stopped or absent. The operator's switch (Session pane): on (default) keeps
+  // the slate in front of an idle session, off is a straight pass-through with
+  // no slate in the pipeline at all. Carried into the /start body's
+  // standby.enabled so the receiver obeys it.
+  bool standby_enabled = true;
 };
 
 inline std::pair<std::string, int> parse_address(const std::string& addr)

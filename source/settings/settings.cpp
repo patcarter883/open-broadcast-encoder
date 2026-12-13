@@ -331,6 +331,7 @@ bool save(const library& lib)
       {"device_token", hc.device_token},
       {"device_id", hc.device_id},
       {"bridge_id", hc.bridge_id},
+      {"standby_enabled", hc.standby_enabled},
   };
 
   const std::filesystem::path path = settings_file_path();
@@ -490,6 +491,8 @@ bool load(library& lib)
     get_to(j, "device_token", hc.device_token);
     hc.device_id = j.value("device_id", 0L);
     hc.bridge_id = j.value("bridge_id", 0L);
+    // Absent in a file written before the toggle existed: keep the on default.
+    hc.standby_enabled = j.value("standby_enabled", true);
   }
 
   return true;

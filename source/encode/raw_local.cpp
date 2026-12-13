@@ -474,25 +474,36 @@ auto raw_local_input::read_and_push(obc_socket::handle fd) -> bool
   // timeline against real time if the epoch moved, which over a two-hour
   // stream is cumulative drift. Counting it here is what turns that from an
   // invisible clamp into a reported condition (recorder D2/D5, live L4/L5).
-  if (this->wire_ts_set) {
-    if (fh.timestamp < this->last_wire_timestamp) {
+  //
+  // Per stream: the two are stamped from OBS's one clock but advance on
+  // separate accumulators -- video by the frame interval, audio by samples over
+  // the sample rate -- so they interleave with a small offset that comes and
+  // goes. A single shared high-water mark reads that offset as a rewind on
+  // nearly every chunk of whichever stream is momentarily behind. The OBS
+  // plugin counts per stream for the same reason.
+  std::uint64_t& last_wire =
+      is_video ? this->last_video_wire_ts : this->last_audio_wire_ts;
+  bool& wire_seen =
+      is_video ? this->video_wire_ts_set : this->audio_wire_ts_set;
+  if (wire_seen) {
+    if (fh.timestamp < last_wire) {
       this->ts_rewinds++;
-      if (fh.timestamp + kEpochResetNs < this->last_wire_timestamp) {
+      if (fh.timestamp + kEpochResetNs < last_wire) {
         this->ts_epochs++;
         log(std::format(
             "[raw] wire timestamp jumped back {:.3f}s on {} -- source rewind "
             "or OBS output restart; re-basing would be needed to keep real time "
             "(epoch resets: {})\n",
-            static_cast<double>(this->last_wire_timestamp - fh.timestamp)
+            static_cast<double>(last_wire - fh.timestamp)
                 / static_cast<double>(GST_SECOND),
             is_video ? "video" : "audio",
             this->ts_epochs));
       }
     }
-    this->last_wire_timestamp = fh.timestamp;
+    last_wire = fh.timestamp;
   } else {
-    this->wire_ts_set = true;
-    this->last_wire_timestamp = fh.timestamp;
+    wire_seen = true;
+    last_wire = fh.timestamp;
   }
 
   // Advance monotonically, one timeline per stream. A wire timestamp behind the

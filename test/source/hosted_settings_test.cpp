@@ -68,6 +68,28 @@ TEST_CASE("the backplane URL and hosted identity survive a round-trip",
   CHECK(loaded.hosted.bridge_id == 1);
 }
 
+TEST_CASE("the standby slate toggle survives a round-trip", "[settings][hosted]")
+{
+  const temp_config_home home;
+
+  // Off must persist: an operator who turned the slate off expects it off on
+  // the next launch, not silently restored to the on default.
+  library saved;
+  saved.hosted.standby_enabled = false;
+  REQUIRE(settings::save(saved));
+
+  library loaded;
+  REQUIRE(settings::load(loaded));
+  CHECK(loaded.hosted.standby_enabled == false);
+
+  // A file written before the key existed keeps the on default.
+  loaded.hosted.standby_enabled = true;
+  saved.hosted.standby_enabled = true;
+  REQUIRE(settings::save(saved));
+  REQUIRE(settings::load(loaded));
+  CHECK(loaded.hosted.standby_enabled == true);
+}
+
 TEST_CASE("the encoder's instance name survives a round-trip",
           "[settings][identity]")
 {
